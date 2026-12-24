@@ -1,0 +1,13 @@
+[package]
+name = "bell_math"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Drip math and Merkle commitments for Bell Vault"
+
+[features]
+default = ["hash"]
+hash = ["dep:sha2"]
+
+[dependencies]
+sha2 = { version = "0.10", default-features = false, optional = true }

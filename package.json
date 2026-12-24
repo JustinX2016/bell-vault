@@ -1,0 +1,13 @@
+{
+  "name": "bell-vault",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "judge": "node scripts/judge.mjs",
+    "judge:net": "node scripts/judge-net.mjs",
+    "test": "cargo test --workspace"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.5.0"
+  }
+}

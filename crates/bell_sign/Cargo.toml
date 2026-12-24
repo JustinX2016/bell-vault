@@ -1,0 +1,13 @@
+[package]
+name = "bell_sign"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Dev-only ML-DSA-44 signer for the Bell Vault judge script"
+
+[[bin]]
+name = "bell_sign"
+path = "src/main.rs"
+
+[dependencies]
+fips204 = { workspace = true }

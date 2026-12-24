@@ -1,0 +1,8 @@
+/target
+**/target
+node_modules
+.tools
+.stellar
+web/config.local.js
+*.wasm
+test_snapshots

@@ -1,0 +1,18 @@
+[package]
+name = "bell_vault"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Protocol 30 vault: daily check-in, ML-DSA-44, Merkle heirs, linear drip"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }
+bell_math = { path = "../../crates/bell_math", default-features = false }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+bell_math = { path = "../../crates/bell_math" }
+fips204 = { workspace = true }

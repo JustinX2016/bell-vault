@@ -1,0 +1,734 @@
+//! Bell Vault.
+//!
+//! The fee sponsor still signs the Soroban envelope with Ed25519. CAP-87 does
+//! not change envelope signatures. This contract adds a second check:
+//!
+//! * daily key (`owner` require_auth): check-in, and withdrawals up to the
+//!   budget of the current fixed spending window
+//! * one ML-DSA-44 signature: large withdrawal, heir root, key rotation, abort
+//!
+//! Signed bytes (v2) are
+//! `network_id(32) || vault_strkey(56) || action_u32_be || nonce_u64_be || payload`.
+//! The network id and the vault address bind a signature to one contract on
+//! one network, so the same ML-DSA key can guard several vaults safely.
+//! The host context is `bell-vault-v2` and is not part of those bytes.
+//! Nonce increments only after `ml_dsa_44_verify` returns.
+//!
+//! Heir privacy is a SHA-256 Merkle root. Leaves are
+//! `bell-heir-v1 || strkey || share_bps_u32_be`. Parents are
+//! `bell-node-v1 || left || right`. Bit i of `sides` means the running node
+//! is the right child. The root does not reveal the list. A claim does.
+//!
+//! The drip pays the vault's own balances of both configured tokens.
+//! It is not yield.
+//!
+//! Storage: configuration and clocks live in instance storage, which every
+//! state-changing call extends. Each heir record lives in its own persistent
+//! entry, extended on claim and on every drip.
+
+#![cfg_attr(not(test), no_std)]
+
+use bell_math::{
+    budget_epoch, next_budget_ledger, phase, ACT_ABORT, ACT_ROTATE_DAILY, ACT_ROTATE_MLDSA,
+    ACT_SET_ROOT, ACT_WITHDRAW, ASSET_USDC, ASSET_XLM, BPS_DENOM, CONTEXT, DAY_LEDGERS,
+    PHASE_ACTIVE, PHASE_CLAIMABLE, PHASE_STREAMING, PHASE_VETO,
+};
+use soroban_sdk::{
+    contract, contractevent, contractimpl, contracttype, token, Address, Bytes, BytesN, Env,
+    String, Vec,
+};
+
+const MAX_PROOF: u32 = 8;
+
+/// Extend instance and heir entries when fewer than 30 days remain.
+pub const TTL_THRESHOLD: u32 = 30 * DAY_LEDGERS;
+/// Extend them to about 120 days. Below the network maximum entry TTL.
+pub const TTL_EXTEND_TO: u32 = 120 * DAY_LEDGERS;
+
+#[contract]
+pub struct BellVault;
+
+#[contracttype]
+#[derive(Clone)]
+enum DataKey {
+    Owner,
+    MldsaPk,
+    Nonce,
+    LastCheckin,
+    Period,
+    VetoLedgers,
+    DripLedgers,
+    DailyLimit,
+    BudgetStart,
+    BudgetLedgers,
+    Spent,
+    SpentEpoch,
+    HeirRoot,
+    ClaimedBps,
+    Snapshot,
+    SnapshotXlm,
+    FirstClaim,
+    ClaimGen,
+    Usdc,
+    Xlm,
+    Generation,
+    Heir(Address),
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HeirState {
+    pub share_bps: u32,
+    /// Share of the primary token (asset tag 1) snapshot.
+    pub share_amount: i128,
+    pub paid: i128,
+    /// Share of the secondary token (asset tag 2) snapshot.
+    pub share_xlm: i128,
+    pub paid_xlm: i128,
+    pub claim_ledger: u32,
+    pub generation: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Status {
+    pub phase: u32,
+    pub last_checkin: u32,
+    pub ledger: u32,
+    pub period: u32,
+    pub veto_ledgers: u32,
+    pub drip_ledgers: u32,
+    pub daily_limit: i128,
+    pub spent: i128,
+    pub budget_ledgers: u32,
+    pub budget_resets_at: u32,
+    pub nonce: u64,
+    pub claimed_bps: u32,
+    pub snapshot: i128,
+    pub snapshot_xlm: i128,
+    pub balance: i128,
+    pub balance_xlm: i128,
+    pub generation: u32,
+    pub heir_root: BytesN<32>,
+    pub owner: Address,
+}
+
+#[contractevent(topics = ["deposited"], data_format = "vec")]
+#[derive(Clone)]
+struct Deposited {
+    from: Address,
+    asset: u32,
+    amount: i128,
+}
+
+#[contractevent(topics = ["checked_in"], data_format = "single-value")]
+#[derive(Clone)]
+struct CheckedIn {
+    ledger: u32,
+}
+
+#[contractevent(topics = ["withdrawn"], data_format = "vec")]
+#[derive(Clone)]
+struct Withdrawn {
+    to: Address,
+    asset: u32,
+    amount: i128,
+    via_pq: u32,
+}
+
+#[contractevent(topics = ["root_set"], data_format = "single-value")]
+#[derive(Clone)]
+struct RootSet {
+    root: BytesN<32>,
+}
+
+#[contractevent(topics = ["mode"], data_format = "single-value")]
+#[derive(Clone)]
+struct Mode {
+    phase: u32,
+}
+
+#[contractevent(topics = ["claimed"], data_format = "vec")]
+#[derive(Clone)]
+struct Claimed {
+    heir: Address,
+    share_bps: u32,
+    share_amount: i128,
+    share_xlm: i128,
+}
+
+#[contractevent(topics = ["dripped"], data_format = "vec")]
+#[derive(Clone)]
+struct Dripped {
+    heir: Address,
+    pay: i128,
+    pay_xlm: i128,
+}
+
+#[contractevent(topics = ["aborted"], data_format = "single-value")]
+#[derive(Clone)]
+struct Aborted {
+    generation: u32,
+}
+
+#[contractimpl]
+impl BellVault {
+    #[allow(clippy::too_many_arguments)]
+    pub fn init(
+        env: Env,
+        owner: Address,
+        mldsa_pk: BytesN<1312>,
+        usdc: Address,
+        xlm: Address,
+        daily_limit: i128,
+        budget_ledgers: u32,
+        period: u32,
+        veto_ledgers: u32,
+        drip_ledgers: u32,
+    ) {
+        if env.storage().instance().has(&DataKey::Owner) {
+            panic!("init");
+        }
+        owner.require_auth();
+        if usdc == xlm
+            || daily_limit <= 0
+            || budget_ledgers == 0
+            || period == 0
+            || veto_ledgers == 0
+            || drip_ledgers == 0
+        {
+            panic!("config");
+        }
+        let now = env.ledger().sequence();
+        let store = env.storage().instance();
+        store.set(&DataKey::Owner, &owner);
+        store.set(&DataKey::MldsaPk, &mldsa_pk);
+        store.set(&DataKey::Nonce, &0u64);
+        store.set(&DataKey::LastCheckin, &now);
+        store.set(&DataKey::Period, &period);
+        store.set(&DataKey::VetoLedgers, &veto_ledgers);
+        store.set(&DataKey::DripLedgers, &drip_ledgers);
+        store.set(&DataKey::DailyLimit, &daily_limit);
+        store.set(&DataKey::BudgetStart, &now);
+        store.set(&DataKey::BudgetLedgers, &budget_ledgers);
+        store.set(&DataKey::Spent, &0i128);
+        store.set(&DataKey::SpentEpoch, &0u32);
+        store.set(&DataKey::HeirRoot, &BytesN::<32>::from_array(&env, &[0u8; 32]));
+        store.set(&DataKey::ClaimedBps, &0u32);
+        store.set(&DataKey::Snapshot, &0i128);
+        store.set(&DataKey::SnapshotXlm, &0i128);
+        store.set(&DataKey::FirstClaim, &0u32);
+        store.set(&DataKey::ClaimGen, &0u32);
+        store.set(&DataKey::Usdc, &usdc);
+        store.set(&DataKey::Xlm, &xlm);
+        store.set(&DataKey::Generation, &1u32);
+        bump(&env);
+        Mode { phase: PHASE_ACTIVE }.publish(&env);
+    }
+
+    /// Permissionless keep-alive for the instance and the contract code.
+    pub fn extend(env: Env) {
+        require_init(&env);
+        bump(&env);
+    }
+
+    /// Permissionless keep-alive for one heir record.
+    pub fn extend_heir(env: Env, heir: Address) {
+        require_init(&env);
+        let key = DataKey::Heir(heir);
+        if !env.storage().persistent().has(&key) {
+            panic!("heir");
+        }
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+
+    pub fn status(env: Env) -> Status {
+        require_init(&env);
+        let now = env.ledger().sequence();
+        Status {
+            phase: current_phase(&env, now),
+            last_checkin: read_u32(&env, &DataKey::LastCheckin),
+            ledger: now,
+            period: read_u32(&env, &DataKey::Period),
+            veto_ledgers: read_u32(&env, &DataKey::VetoLedgers),
+            drip_ledgers: read_u32(&env, &DataKey::DripLedgers),
+            daily_limit: read_i128(&env, &DataKey::DailyLimit),
+            spent: allowance_spent(&env, now),
+            budget_ledgers: read_u32(&env, &DataKey::BudgetLedgers),
+            budget_resets_at: next_budget_ledger(
+                now,
+                read_u32(&env, &DataKey::BudgetStart),
+                read_u32(&env, &DataKey::BudgetLedgers),
+            ),
+            nonce: read_u64(&env, &DataKey::Nonce),
+            claimed_bps: read_u32(&env, &DataKey::ClaimedBps),
+            snapshot: read_i128(&env, &DataKey::Snapshot),
+            snapshot_xlm: read_i128(&env, &DataKey::SnapshotXlm),
+            balance: token_balance(&env, ASSET_USDC),
+            balance_xlm: token_balance(&env, ASSET_XLM),
+            generation: read_u32(&env, &DataKey::Generation),
+            heir_root: read_root(&env),
+            owner: read_owner(&env),
+        }
+    }
+
+    pub fn heir(env: Env, heir: Address) -> Option<HeirState> {
+        require_init(&env);
+        env.storage().persistent().get(&DataKey::Heir(heir))
+    }
+
+    pub fn deposit(env: Env, from: Address, asset: u32, amount: i128) {
+        require_init(&env);
+        from.require_auth();
+        pull(&env, asset, &from, amount);
+        bump(&env);
+        Deposited { from, asset, amount }.publish(&env);
+    }
+
+    /// Moves the check-in clock forward. Allowed in Active and Veto.
+    /// It does not reopen the spending budget.
+    /// After the veto window the daily key cannot cancel recovery.
+    pub fn check_in(env: Env) {
+        require_init(&env);
+        read_owner(&env).require_auth();
+        let now = env.ledger().sequence();
+        let current = current_phase(&env, now);
+        if current != PHASE_ACTIVE && current != PHASE_VETO {
+            panic!("phase");
+        }
+        env.storage().instance().set(&DataKey::LastCheckin, &now);
+        bump(&env);
+        CheckedIn { ledger: now }.publish(&env);
+        Mode { phase: PHASE_ACTIVE }.publish(&env);
+    }
+
+    pub fn withdraw(env: Env, to: Address, asset: u32, amount: i128) {
+        require_init(&env);
+        read_owner(&env).require_auth();
+        only_active(&env);
+        take_allowance(&env, amount);
+        push(&env, asset, &to, amount);
+        bump(&env);
+        Withdrawn {
+            to,
+            asset,
+            amount,
+            via_pq: 0,
+        }
+        .publish(&env);
+    }
+
+    pub fn withdraw_pq(env: Env, to: Address, asset: u32, amount: i128, sig: BytesN<2420>) {
+        require_init(&env);
+        only_active(&env);
+        let payload = withdraw_payload(&env, asset, amount, &to);
+        authorize_pq(&env, ACT_WITHDRAW, &payload, &sig);
+        push(&env, asset, &to, amount);
+        bump(&env);
+        Withdrawn {
+            to,
+            asset,
+            amount,
+            via_pq: 1,
+        }
+        .publish(&env);
+    }
+
+    pub fn set_heir_root(env: Env, root: BytesN<32>, sig: BytesN<2420>) {
+        require_init(&env);
+        only_owner_window(&env);
+        let payload = Bytes::from_slice(&env, &root.to_array());
+        authorize_pq(&env, ACT_SET_ROOT, &payload, &sig);
+        env.storage().instance().set(&DataKey::HeirRoot, &root);
+        bump(&env);
+        RootSet { root }.publish(&env);
+    }
+
+    pub fn rotate_daily(env: Env, new_owner: Address, sig: BytesN<2420>) {
+        require_init(&env);
+        only_owner_window(&env);
+        let payload = strkey_bytes(&new_owner);
+        authorize_pq(&env, ACT_ROTATE_DAILY, &payload, &sig);
+        env.storage().instance().set(&DataKey::Owner, &new_owner);
+        bump(&env);
+    }
+
+    pub fn rotate_mldsa(env: Env, new_pk: BytesN<1312>, sig: BytesN<2420>) {
+        require_init(&env);
+        only_owner_window(&env);
+        let payload = Bytes::from_slice(&env, &new_pk.to_array());
+        authorize_pq(&env, ACT_ROTATE_MLDSA, &payload, &sig);
+        env.storage().instance().set(&DataKey::MldsaPk, &new_pk);
+        bump(&env);
+    }
+
+    /// Bumps the generation and restarts the clock. Tokens already paid stay paid.
+    pub fn abort(env: Env, sig: BytesN<2420>) {
+        require_init(&env);
+        authorize_pq(&env, ACT_ABORT, &Bytes::new(&env), &sig);
+        let next = read_u32(&env, &DataKey::Generation).saturating_add(1);
+        let now = env.ledger().sequence();
+        let store = env.storage().instance();
+        store.set(&DataKey::Generation, &next);
+        store.set(&DataKey::ClaimedBps, &0u32);
+        store.set(&DataKey::Snapshot, &0i128);
+        store.set(&DataKey::SnapshotXlm, &0i128);
+        store.set(&DataKey::FirstClaim, &0u32);
+        store.set(&DataKey::ClaimGen, &0u32);
+        store.set(&DataKey::LastCheckin, &now);
+        bump(&env);
+        Aborted { generation: next }.publish(&env);
+        Mode { phase: PHASE_ACTIVE }.publish(&env);
+    }
+
+    pub fn claim(
+        env: Env,
+        heir: Address,
+        share_bps: u32,
+        siblings: Vec<BytesN<32>>,
+        sides: u32,
+    ) {
+        require_init(&env);
+        heir.require_auth();
+        if share_bps == 0 || i128::from(share_bps) > BPS_DENOM {
+            panic!("bps");
+        }
+        let now = env.ledger().sequence();
+        let current = current_phase(&env, now);
+        if current != PHASE_CLAIMABLE && current != PHASE_STREAMING {
+            panic!("phase");
+        }
+        verify_proof(&env, &heir, share_bps, &siblings, sides);
+        let generation = read_u32(&env, &DataKey::Generation);
+        let key = DataKey::Heir(heir.clone());
+        if let Some(prev) = env.storage().persistent().get::<_, HeirState>(&key) {
+            if prev.generation == generation {
+                panic!("claimed");
+            }
+        }
+        let mut snapshot = read_i128(&env, &DataKey::Snapshot);
+        let mut snapshot_xlm = read_i128(&env, &DataKey::SnapshotXlm);
+        let mut claimed = read_u32(&env, &DataKey::ClaimedBps);
+        if read_u32(&env, &DataKey::ClaimGen) != generation {
+            snapshot = token_balance(&env, ASSET_USDC);
+            snapshot_xlm = token_balance(&env, ASSET_XLM);
+            let store = env.storage().instance();
+            store.set(&DataKey::Snapshot, &snapshot);
+            store.set(&DataKey::SnapshotXlm, &snapshot_xlm);
+            store.set(&DataKey::FirstClaim, &now);
+            store.set(&DataKey::ClaimGen, &generation);
+            claimed = 0;
+        }
+        if claimed.saturating_add(share_bps) > 10_000 {
+            panic!("bps");
+        }
+        let share_amount = bps_of(snapshot, share_bps);
+        let share_xlm = bps_of(snapshot_xlm, share_bps);
+        if share_amount <= 0 && share_xlm <= 0 {
+            panic!("share");
+        }
+        claimed = claimed.saturating_add(share_bps);
+        env.storage()
+            .instance()
+            .set(&DataKey::ClaimedBps, &claimed);
+        let state = HeirState {
+            share_bps,
+            share_amount,
+            paid: 0,
+            share_xlm,
+            paid_xlm: 0,
+            claim_ledger: now,
+            generation,
+        };
+        write_heir(&env, &key, &state);
+        bump(&env);
+        Claimed {
+            heir,
+            share_bps,
+            share_amount,
+            share_xlm,
+        }
+        .publish(&env);
+        Mode { phase: PHASE_STREAMING }.publish(&env);
+    }
+
+    pub fn withdraw_drip(env: Env, heir: Address) {
+        require_init(&env);
+        heir.require_auth();
+        let now = env.ledger().sequence();
+        if current_phase(&env, now) != PHASE_STREAMING {
+            panic!("phase");
+        }
+        let key = DataKey::Heir(heir.clone());
+        let mut state: HeirState = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic!("heir"));
+        if state.generation != read_u32(&env, &DataKey::Generation) {
+            panic!("generation");
+        }
+        let elapsed = now.saturating_sub(state.claim_ledger);
+        let window = read_u32(&env, &DataKey::DripLedgers);
+        let pay = bell_math::drip_pay(state.share_amount, elapsed, window, state.paid)
+            .unwrap_or_else(|_| panic!("drip"));
+        let pay_xlm = bell_math::drip_pay(state.share_xlm, elapsed, window, state.paid_xlm)
+            .unwrap_or_else(|_| panic!("drip"));
+        if pay <= 0 && pay_xlm <= 0 {
+            panic!("nothing");
+        }
+        state.paid = state
+            .paid
+            .checked_add(pay)
+            .unwrap_or_else(|| panic!("overflow"));
+        state.paid_xlm = state
+            .paid_xlm
+            .checked_add(pay_xlm)
+            .unwrap_or_else(|| panic!("overflow"));
+        write_heir(&env, &key, &state);
+        if pay > 0 {
+            push(&env, ASSET_USDC, &heir, pay);
+        }
+        if pay_xlm > 0 {
+            push(&env, ASSET_XLM, &heir, pay_xlm);
+        }
+        bump(&env);
+        Dripped { heir, pay, pay_xlm }.publish(&env);
+    }
+}
+
+fn bump(env: &Env) {
+    env.storage()
+        .instance()
+        .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+fn write_heir(env: &Env, key: &DataKey, state: &HeirState) {
+    let store = env.storage().persistent();
+    store.set(key, state);
+    store.extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+fn bps_of(amount: i128, share_bps: u32) -> i128 {
+    amount
+        .checked_mul(i128::from(share_bps))
+        .unwrap_or_else(|| panic!("overflow"))
+        / BPS_DENOM
+}
+
+fn require_init(env: &Env) {
+    if !env.storage().instance().has(&DataKey::Owner) {
+        panic!("init");
+    }
+}
+
+fn only_active(env: &Env) {
+    if current_phase(env, env.ledger().sequence()) != PHASE_ACTIVE {
+        panic!("phase");
+    }
+}
+
+fn only_owner_window(env: &Env) {
+    let current = current_phase(env, env.ledger().sequence());
+    if current != PHASE_ACTIVE && current != PHASE_VETO {
+        panic!("phase");
+    }
+}
+
+fn current_phase(env: &Env, now: u32) -> u32 {
+    let generation = read_u32(env, &DataKey::Generation);
+    let streaming = read_u32(env, &DataKey::ClaimGen) == generation
+        && read_u32(env, &DataKey::FirstClaim) != 0;
+    phase(
+        now,
+        read_u32(env, &DataKey::LastCheckin),
+        read_u32(env, &DataKey::Period),
+        read_u32(env, &DataKey::VetoLedgers),
+        streaming,
+    )
+}
+
+fn current_epoch(env: &Env, now: u32) -> u32 {
+    budget_epoch(
+        now,
+        read_u32(env, &DataKey::BudgetStart),
+        read_u32(env, &DataKey::BudgetLedgers),
+    )
+}
+
+/// Amount already spent in the fixed window that contains `now`.
+/// Check-ins do not reset it.
+fn allowance_spent(env: &Env, now: u32) -> i128 {
+    if read_u32(env, &DataKey::SpentEpoch) != current_epoch(env, now) {
+        0
+    } else {
+        read_i128(env, &DataKey::Spent)
+    }
+}
+
+fn take_allowance(env: &Env, amount: i128) {
+    if amount <= 0 {
+        panic!("amount");
+    }
+    let now = env.ledger().sequence();
+    let limit = read_i128(env, &DataKey::DailyLimit);
+    let next = allowance_spent(env, now)
+        .checked_add(amount)
+        .unwrap_or_else(|| panic!("overflow"));
+    if next > limit {
+        panic!("limit");
+    }
+    let store = env.storage().instance();
+    store.set(&DataKey::Spent, &next);
+    store.set(&DataKey::SpentEpoch, &current_epoch(env, now));
+}
+
+/// `network_id || vault_strkey || action_u32_be || nonce_u64_be || payload`
+fn pq_message(env: &Env, action: u32, nonce: u64, payload: &Bytes) -> Bytes {
+    let mut message = Bytes::new(env);
+    message.append(&Bytes::from_slice(
+        env,
+        &env.ledger().network_id().to_array(),
+    ));
+    message.append(&strkey_bytes(&env.current_contract_address()));
+    message.append(&Bytes::from_slice(env, &action.to_be_bytes()));
+    message.append(&Bytes::from_slice(env, &nonce.to_be_bytes()));
+    message.append(payload);
+    message
+}
+
+fn authorize_pq(env: &Env, action: u32, payload: &Bytes, sig: &BytesN<2420>) {
+    let nonce = read_u64(env, &DataKey::Nonce);
+    let message = pq_message(env, action, nonce, payload);
+    let pk: BytesN<1312> = env.storage().instance().get(&DataKey::MldsaPk).unwrap();
+    let context = Bytes::from_slice(env, CONTEXT);
+    env.crypto().ml_dsa_44_verify(&pk, &message, sig, &context);
+    let next = nonce.checked_add(1).unwrap_or_else(|| panic!("nonce"));
+    env.storage().instance().set(&DataKey::Nonce, &next);
+}
+
+fn withdraw_payload(env: &Env, asset: u32, amount: i128, to: &Address) -> Bytes {
+    if asset != ASSET_USDC && asset != ASSET_XLM {
+        panic!("asset");
+    }
+    if amount <= 0 {
+        panic!("amount");
+    }
+    let mut payload = Bytes::new(env);
+    payload.append(&Bytes::from_slice(env, &[asset as u8]));
+    payload.append(&Bytes::from_slice(env, &amount.to_be_bytes()));
+    payload.append(&strkey_bytes(to));
+    payload
+}
+
+fn strkey_bytes(address: &Address) -> Bytes {
+    let text: String = address.to_string();
+    text.to_bytes()
+}
+
+fn verify_proof(
+    env: &Env,
+    heir: &Address,
+    share_bps: u32,
+    siblings: &Vec<BytesN<32>>,
+    sides: u32,
+) {
+    let count = siblings.len();
+    if count > MAX_PROOF {
+        panic!("depth");
+    }
+    let root = read_root(env);
+    if root == BytesN::<32>::from_array(env, &[0u8; 32]) {
+        panic!("root");
+    }
+    let mut node = leaf_node(env, heir, share_bps);
+    let mut index = 0u32;
+    while index < count {
+        let sibling = siblings.get(index).unwrap();
+        let on_right = ((sides >> index) & 1) == 1;
+        node = if on_right {
+            parent_node(env, &sibling, &node)
+        } else {
+            parent_node(env, &node, &sibling)
+        };
+        index += 1;
+    }
+    if node != root {
+        panic!("proof");
+    }
+}
+
+fn leaf_node(env: &Env, heir: &Address, share_bps: u32) -> BytesN<32> {
+    let mut body = Bytes::new(env);
+    body.append(&Bytes::from_slice(env, bell_math::LEAF_DOM));
+    body.append(&strkey_bytes(heir));
+    body.append(&Bytes::from_slice(env, &share_bps.to_be_bytes()));
+    env.crypto().sha256(&body).into()
+}
+
+fn parent_node(env: &Env, left: &BytesN<32>, right: &BytesN<32>) -> BytesN<32> {
+    let mut body = Bytes::new(env);
+    body.append(&Bytes::from_slice(env, bell_math::NODE_DOM));
+    body.append(&Bytes::from_slice(env, &left.to_array()));
+    body.append(&Bytes::from_slice(env, &right.to_array()));
+    env.crypto().sha256(&body).into()
+}
+
+fn asset_id(env: &Env, asset: u32) -> Address {
+    match asset {
+        ASSET_USDC => env.storage().instance().get(&DataKey::Usdc).unwrap(),
+        ASSET_XLM => env.storage().instance().get(&DataKey::Xlm).unwrap(),
+        _ => panic!("asset"),
+    }
+}
+
+fn token_balance(env: &Env, asset: u32) -> i128 {
+    token::TokenClient::new(env, &asset_id(env, asset)).balance(&env.current_contract_address())
+}
+
+fn pull(env: &Env, asset: u32, from: &Address, amount: i128) {
+    if amount <= 0 {
+        panic!("amount");
+    }
+    token::TokenClient::new(env, &asset_id(env, asset)).transfer(
+        from,
+        &env.current_contract_address(),
+        &amount,
+    );
+}
+
+fn push(env: &Env, asset: u32, to: &Address, amount: i128) {
+    if amount <= 0 {
+        panic!("amount");
+    }
+    token::TokenClient::new(env, &asset_id(env, asset)).transfer(
+        &env.current_contract_address(),
+        to,
+        &amount,
+    );
+}
+
+fn read_owner(env: &Env) -> Address {
+    env.storage().instance().get(&DataKey::Owner).unwrap()
+}
+
+fn read_root(env: &Env) -> BytesN<32> {
+    env.storage().instance().get(&DataKey::HeirRoot).unwrap()
+}
+
+fn read_u32(env: &Env, key: &DataKey) -> u32 {
+    env.storage().instance().get(key).unwrap()
+}
+
+fn read_u64(env: &Env, key: &DataKey) -> u64 {
+    env.storage().instance().get(key).unwrap()
+}
+
+fn read_i128(env: &Env, key: &DataKey) -> i128 {
+    env.storage().instance().get(key).unwrap()
+}
+
+#[cfg(test)]
+mod test;
