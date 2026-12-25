@@ -51,11 +51,11 @@
           <div class="hero-meta">
             <div class="meta-chip">
               <span>Contract</span>
-              <strong id="hero-contract">CDRJKH…UZLS</strong>
+              <strong id="hero-contract">CCX5RX…OTM6</strong>
               <button type="button" class="btn ghost sm icon-only" id="copy-hero-contract">Copy</button>
             </div>
             <div class="meta-chip">
-              <a id="hero-expert" href="https://stellar.expert/explorer/testnet/contract/CDRJKHQ64XKS2G5SIEKXCRSVINCKCDUBB2ADGCSTHD4LF53J4S3GUZLS" target="_blank" rel="noreferrer">Stellar Expert ↗</a>
+              <a id="hero-expert" href="https://stellar.expert/explorer/testnet/contract/CCX5RXT6ZOFNZX4I2QWWOQNVZIE7PI6KJYBXFPOXNAJLWO6FV4C4OTM6" target="_blank" rel="noreferrer">Stellar Expert ↗</a>
             </div>
           </div>
         </div>
@@ -95,12 +95,12 @@
     <section class="metrics" aria-label="Verified Build Metrics">
       <div class="wrap metrics-grid">
         <div class="metric">
-          <div class="metric-val">16,322<span>bytes</span></div>
-          <div class="metric-lbl" data-i18n="m1">Optimized Soroban Wasm (zero embedded PQ verifier)</div>
+          <div class="metric-val">24,101<span>bytes</span></div>
+          <div class="metric-lbl" data-i18n="m1">Optimized Soroban Wasm (22 exported functions, native host crypto)</div>
         </div>
         <div class="metric">
-          <div class="metric-val">24 / 24<span>pass</span></div>
-          <div class="metric-lbl" data-i18n="m2">Rust unit tests (8 bell_math + 16 bell_vault)</div>
+          <div class="metric-val">27 / 27<span>pass</span></div>
+          <div class="metric-lbl" data-i18n="m2">Rust unit tests (8 bell_math + 19 bell_vault incl. 2-of-3 &amp; P-256)</div>
         </div>
         <div class="metric">
           <div class="metric-val">15<span>txs</span></div>
@@ -327,6 +327,22 @@
               <div class="kpi-val" id="owner" style="font-size:12.5px;">—</div>
             </div>
 
+            <div class="kpi">
+              <div class="kpi-lbl"><span>PQ Governance (M-of-N)</span><span class="mono">CAP-87</span></div>
+              <div class="kpi-val" id="gov">—</div>
+              <div class="kpi-sub" id="gov-sub">timelock: —</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-lbl"><span>Passkey Check-In</span><span class="mono">secp256r1</span></div>
+              <div class="kpi-val" id="passkey">—</div>
+              <div class="kpi-sub" id="passkey-sub">nonce: —</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-lbl"><span>Proposal Queue</span><span class="mono">1 sig/TX</span></div>
+              <div class="kpi-val" id="proposals">—</div>
+              <div class="kpi-sub"><code>propose_pq → approve_pq → execute_pq</code></div>
+            </div>
+
             <div class="kpi" style="grid-column: 1 / -1;">
               <div class="kpi-lbl">
                 <span>On-Chain Heir Merkle Root (32 bytes)</span>
@@ -392,7 +408,8 @@
           <li><strong>Hash Commitment, Not ZK</strong>The heir root is SHA-256. It hides the list before claim, but reveals the claiming heir’s address and basis points at claim time.</li>
           <li><strong>No Yield Generation</strong>The drip distributes the vault’s own snapshotted balances (<code>BELL</code> + <code>XLM</code> on testnet). It is not interest and not a tokenized Treasury bill.</li>
           <li><strong>Testnet Software</strong>Built on <code>soroban-sdk 30.0.0</code> and unaudited. Demo clocks are short (12 / 12 / 24 / 12 ledgers); production uses longer windows.</li>
-          <li><strong>Passkey Roadmap</strong>The daily signer uses an Ed25519 key on the judge path today. A WebAuthn <code>secp256r1</code> smart-account adapter can plug into the same slot.</li>
+          <li><strong>Passkey (secp256r1)</strong><code>set_passkey</code> &amp; gasless <code>check_in_passkey</code> verify P-256 signatures natively on-chain (<code>passkey_secp256r1_check_in_and_replay_protection</code>).</li>
+          <li><strong>Institutional 2-of-3 ML-DSA-44</strong>On-chain proposal queue (<code>propose_pq</code> → <code>approve_pq</code> → <code>execute_pq</code>) enforces 1 PQ sig/TX + timelocked key rotation.</li>
           <li><strong>SEP-55 Build Provenance</strong><code>.github/workflows/release.yml</code> attests the wasm build on tagged pushes. Attestation proves build provenance, not source safety.</li>
         </ul>
       </div>
@@ -405,7 +422,7 @@
       <div>
         <a href="https://github.com/JustinX2016/bell-vault" target="_blank" rel="noreferrer">GitHub Repo</a>
         &nbsp;·&nbsp;
-        <a href="https://stellar.expert/explorer/testnet/contract/CDRJKHQ64XKS2G5SIEKXCRSVINCKCDUBB2ADGCSTHD4LF53J4S3GUZLS" target="_blank" rel="noreferrer">Stellar Expert</a>
+        <a href="https://stellar.expert/explorer/testnet/contract/CCX5RXT6ZOFNZX4I2QWWOQNVZIE7PI6KJYBXFPOXNAJLWO6FV4C4OTM6" target="_blank" rel="noreferrer">Stellar Expert</a>
       </div>
     </div>
   </footer>

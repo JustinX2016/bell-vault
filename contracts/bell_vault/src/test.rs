@@ -73,13 +73,9 @@ fn sign(
     BytesN::from_array(env, &signature)
 }
 
-fn keys() -> Keys {
+fn raw_keys() -> ([u8; 1312], PrivateKey) {
     let (public, secret) = ml_dsa_44::try_keygen().unwrap();
-    let env = Env::default();
-    Keys {
-        public: BytesN::from_array(&env, &public.into_bytes()),
-        secret,
-    }
+    (public.into_bytes(), secret)
 }
 
 fn deploy<'a>(
@@ -112,8 +108,7 @@ fn world(env: &Env, limit: i128) -> World<'_> {
     let owner = Address::generate(env);
     let usdc_sac = env.register_stellar_asset_contract_v2(Address::generate(env));
     let xlm_sac = env.register_stellar_asset_contract_v2(Address::generate(env));
-    let keys = keys();
-    let public = keys.public.to_array();
+    let (public, secret) = raw_keys();
     let (id, client) = deploy(env, &owner, &public, &usdc_sac.address(), &xlm_sac.address(), limit);
     World {
         id,
@@ -123,7 +118,7 @@ fn world(env: &Env, limit: i128) -> World<'_> {
         owner,
         keys: Keys {
             public: BytesN::from_array(env, &public),
-            secret: keys.secret,
+            secret,
         },
     }
 }
@@ -580,4 +575,198 @@ fn negative_deposit_and_empty_root_claim_fail() {
         .client
         .try_claim(&Address::generate(&env), &1000, &Vec::new(&env), &0);
     assert!(claim.is_err());
+}
+
+/// P2-1: Upgrade solo vault to 2-of-3 ML-DSA-44 institutional multisig.
+/// Single-sig withdraw is blocked; proposal requires 2 distinct guardians;
+/// duplicate approval by the same guardian is rejected; withdraw succeeds on execute.
+#[test]
+fn institutional_two_of_three_mldsa_multisig_flow() {
+    let env = Env::default();
+    let world = world(&env, 10_0000000);
+    mint(&env, &world.usdc, &world.owner, 100_0000000);
+    world.client.deposit(&world.owner, &ASSET_USDC, &100_0000000);
+
+    let (g1_pk, _g1_sk) = raw_keys();
+    let (g2_pk, g2_sk) = raw_keys();
+    let mut group = Vec::new(&env);
+    group.push_back(world.keys.public.clone());
+    group.push_back(BytesN::from_array(&env, &g1_pk));
+    group.push_back(BytesN::from_array(&env, &g2_pk));
+
+    let gp = super::guardians_payload(&env, &group, 2, 10);
+    let upgrade_sig = sign(
+        &env,
+        &world.id,
+        &world.keys.secret,
+        ACT_SET_GUARDIANS,
+        0,
+        &bytes_to_vec(&gp),
+    );
+    world.client.set_guardians(&group, &2, &10, &upgrade_sig);
+
+    let st = world.client.status();
+    assert_eq!(st.threshold, 2);
+    assert_eq!(st.guardian_count, 3);
+    assert_eq!(st.rotation_timelock, 10);
+
+    // Direct solo withdraw_pq must now fail.
+    let amount = 25_0000000i128;
+    let wp = super::withdraw_payload(&env, ASSET_USDC, amount, &world.owner);
+    let solo_sig = sign(
+        &env,
+        &world.id,
+        &world.keys.secret,
+        ACT_WITHDRAW,
+        st.nonce,
+        &bytes_to_vec(&wp),
+    );
+    assert!(world
+        .client
+        .try_withdraw_pq(&world.owner, &ASSET_USDC, &amount, &solo_sig)
+        .is_err());
+
+    // Guardian 0 proposes the withdrawal.
+    let prop_id = world
+        .client
+        .propose_pq(&0, &ACT_WITHDRAW, &wp, &solo_sig);
+    assert!(world.client.try_execute_pq(&prop_id).is_err());
+
+    // Duplicate approval by guardian 0 must revert.
+    let mut approve_payload = std::vec::Vec::new();
+    approve_payload.extend_from_slice(&prop_id.to_be_bytes());
+    let payload_hash = env.crypto().sha256(&wp).to_array();
+    approve_payload.extend_from_slice(&payload_hash);
+
+    let dup_nonce = world.client.status().nonce;
+    let dup_sig = sign(
+        &env,
+        &world.id,
+        &world.keys.secret,
+        ACT_APPROVE_PROP,
+        dup_nonce,
+        &approve_payload,
+    );
+    assert!(world.client.try_approve_pq(&prop_id, &0, &dup_sig).is_err());
+
+    // Guardian 2 approves; execute succeeds and moves 25 tokens.
+    let app_nonce = world.client.status().nonce;
+    let g2_sig = sign(
+        &env,
+        &world.id,
+        &g2_sk,
+        ACT_APPROVE_PROP,
+        app_nonce,
+        &approve_payload,
+    );
+    world.client.approve_pq(&prop_id, &2, &g2_sig);
+    assert_eq!(world.client.get_proposal(&prop_id).unwrap().approval_count, 2);
+
+    world.client.execute_pq(&prop_id);
+    assert_eq!(balance(&env, &world.usdc, &world.id), 75_0000000);
+    // Re-executing must revert.
+    assert!(world.client.try_execute_pq(&prop_id).is_err());
+}
+
+/// P2-2: Timelocked ML-DSA key rotation inside 2-of-3 governance.
+#[test]
+fn rotate_mldsa_respects_timelock() {
+    let env = Env::default();
+    let world = world(&env, 10_0000000);
+    let (g1_pk, g1_sk) = raw_keys();
+    let (replacement_pk, _) = raw_keys();
+    let mut group = Vec::new(&env);
+    group.push_back(world.keys.public.clone());
+    group.push_back(BytesN::from_array(&env, &g1_pk));
+    let gp = super::guardians_payload(&env, &group, 2, 10);
+    let up_sig = sign(
+        &env,
+        &world.id,
+        &world.keys.secret,
+        ACT_SET_GUARDIANS,
+        0,
+        &bytes_to_vec(&gp),
+    );
+    world.client.set_guardians(&group, &2, &10, &up_sig);
+
+    // Payload: key_index (1) || new_pk (1312)
+    let mut rp_vec = std::vec::Vec::with_capacity(4 + 1312);
+    rp_vec.extend_from_slice(&1u32.to_be_bytes());
+    rp_vec.extend_from_slice(&replacement_pk);
+    let rp = Bytes::from_slice(&env, &rp_vec);
+
+    let prop_id = world.client.propose_pq(
+        &0,
+        &ACT_ROTATE_MLDSA,
+        &rp,
+        &sign(&env, &world.id, &world.keys.secret, ACT_ROTATE_MLDSA, 1, &rp_vec),
+    );
+    let mut approve_payload = std::vec::Vec::new();
+    approve_payload.extend_from_slice(&prop_id.to_be_bytes());
+    approve_payload.extend_from_slice(&env.crypto().sha256(&rp).to_array());
+    world.client.approve_pq(
+        &prop_id,
+        &1,
+        &sign(&env, &world.id, &g1_sk, ACT_APPROVE_PROP, 2, &approve_payload),
+    );
+
+    // Still locked before ledger 100 + 10.
+    set_seq(&env, 109);
+    assert!(world.client.try_execute_pq(&prop_id).is_err());
+
+    // Succeeds once timelock elapses.
+    set_seq(&env, 110);
+    world.client.execute_pq(&prop_id);
+    assert!(world.client.get_proposal(&prop_id).unwrap().executed);
+}
+
+/// P2-3: Gasless WebAuthn Passkey (`secp256r1_verify`) check-in.
+/// Restarts liveness clock, increments passkey_nonce, blocks replay,
+/// and never reopens the fixed spending budget.
+#[test]
+fn passkey_secp256r1_check_in_and_replay_protection() {
+    use p256::ecdsa::{signature::hazmat::PrehashSigner, Signature, SigningKey};
+
+    let env = Env::default();
+    let world = world(&env, 10_0000000);
+    mint(&env, &world.usdc, &world.owner, 20_0000000);
+    world.client.deposit(&world.owner, &ASSET_USDC, &20_0000000);
+    world.client.withdraw(&world.owner, &ASSET_USDC, &6_0000000);
+
+    // Deterministic P-256 test key.
+    let sk = SigningKey::from_bytes((&[42u8; 32]).into()).unwrap();
+    let vk_bytes = sk.verifying_key().to_encoded_point(false);
+    let pk_arr: [u8; 65] = vk_bytes.as_bytes().try_into().unwrap();
+    let pk_n = BytesN::from_array(&env, &pk_arr);
+
+    let set_sig = sign(&env, &world.id, &world.keys.secret, ACT_SET_PASSKEY, 0, &pk_arr);
+    world.client.set_passkey(&pk_n, &set_sig);
+    assert!(world.client.status().passkey_enabled);
+
+    // Advance into Veto phase and check in with Passkey (no owner auth needed).
+    set_seq(&env, 113);
+    assert_eq!(world.client.status().phase, PHASE_VETO);
+
+    let msg = message(&env, &world.id, ACT_PASSKEY_CHECKIN, 0, &[]);
+    let digest = env.crypto().sha256(&Bytes::from_slice(&env, &msg)).to_array();
+    let sig_raw: Signature = sk.sign_prehash(&digest).unwrap();
+    let sig_norm = sig_raw.normalize_s().unwrap_or(sig_raw);
+    let sig_bytes: [u8; 64] = sig_norm.to_bytes().into();
+    let sig_n = BytesN::from_array(&env, &sig_bytes);
+
+    world.client.check_in_passkey(&sig_n);
+    let st = world.client.status();
+    assert_eq!(st.phase, PHASE_ACTIVE);
+    assert_eq!(st.last_checkin, 113);
+    assert_eq!(st.passkey_nonce, 1);
+
+    // Replay must fail.
+    assert!(world.client.try_check_in_passkey(&sig_n).is_err());
+
+    // Spending budget MUST still be exhausted inside same budget window.
+    set_seq(&env, 105);
+    assert!(world
+        .client
+        .try_withdraw(&world.owner, &ASSET_USDC, &5_0000000)
+        .is_err());
 }

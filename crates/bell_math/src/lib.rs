@@ -16,6 +16,10 @@ pub const ACT_SET_ROOT: u32 = 2;
 pub const ACT_ROTATE_DAILY: u32 = 3;
 pub const ACT_ROTATE_MLDSA: u32 = 4;
 pub const ACT_ABORT: u32 = 5;
+pub const ACT_SET_GUARDIANS: u32 = 6;
+pub const ACT_SET_PASSKEY: u32 = 7;
+pub const ACT_APPROVE_PROP: u32 = 8;
+pub const ACT_PASSKEY_CHECKIN: u32 = 9;
 
 pub const PHASE_ACTIVE: u32 = 0;
 pub const PHASE_VETO: u32 = 1;

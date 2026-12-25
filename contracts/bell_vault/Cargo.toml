@@ -16,3 +16,4 @@ bell_math = { path = "../../crates/bell_math", default-features = false }
 soroban-sdk = { workspace = true, features = ["testutils"] }
 bell_math = { path = "../../crates/bell_math" }
 fips204 = { workspace = true }
+p256 = { version = "0.13", features = ["ecdsa"] }

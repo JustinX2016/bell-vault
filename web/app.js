@@ -36,8 +36,8 @@ const I18N = {
     key_cold_desc: "Host-verified PQ signature bound to network_id + vault_strkey + nonce.",
     arch_heir: "Heir Privacy:",
     arch_assets: "Assets:",
-    m1: "Optimized Soroban Wasm (zero embedded PQ verifier)",
-    m2: "Rust unit tests (8 bell_math + 16 bell_vault)",
+    m1: "Optimized Soroban Wasm (22 exported functions, native host crypto)",
+    m2: "Rust unit tests (8 bell_math + 19 bell_vault incl. 2-of-3 & P-256)",
     m3: "Recorded end-to-end Testnet transactions",
     m4: "Dual-asset snapshot & linear drip (no stranded XLM)",
     sol_kicker: "Threat → Defense Matrix",
@@ -103,8 +103,8 @@ const I18N = {
     key_cold_desc: "Chữ ký hậu lượng tử gắn chặt network_id + vault_strkey + nonce.",
     arch_heir: "Riêng tư thừa kế:",
     arch_assets: "Tài sản:",
-    m1: "Wasm Soroban tối ưu (không nhúng verifier nặng)",
-    m2: "Unit test Rust (8 bell_math + 16 bell_vault)",
+    m1: "Wasm Soroban tối ưu (22 hàm exported, crypto chạy trên host)",
+    m2: "Unit test Rust (8 bell_math + 19 bell_vault gồm 2-of-3 & P-256)",
     m3: "Giao dịch kiểm chứng end-to-end trên Testnet",
     m4: "Snapshot & nhỏ giọt cả 2 token (không kẹt XLM)",
     sol_kicker: "Ma trận Rủi ro → Phòng thủ",
@@ -379,6 +379,21 @@ async function read(contractId) {
   el("nonce").textContent = `nonce ${status.nonce} · gen ${status.generation}`;
   el("root").textContent = toHex(status.heir_root);
   el("owner").textContent = String(status.owner);
+
+  if (status.threshold !== undefined && el("gov")) {
+    const mode = Number(status.threshold) > 1 ? "Institutional" : "Solo Fast-Path";
+    el("gov").textContent = `${status.threshold}-of-${status.guardian_count} (${mode})`;
+    el("gov-sub").textContent = `rotation timelock: ${status.rotation_timelock} ledgers`;
+  }
+  if (status.passkey_enabled !== undefined && el("passkey")) {
+    el("passkey").textContent = status.passkey_enabled ? "Enabled (P-256)" : "Not Registered";
+    el("passkey-sub").textContent = `passkey nonce: ${status.passkey_nonce}`;
+  }
+  if (status.next_proposal_id !== undefined && el("proposals")) {
+    const created = Math.max(0, Number(status.next_proposal_id) - 1);
+    el("proposals").textContent = `${created} submitted`;
+  }
+
   el("live-note").textContent = PHASE_WHY[lang][phaseName] ?? "";
 }
 

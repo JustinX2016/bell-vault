@@ -7,6 +7,10 @@ export const ACT_SET_ROOT = 2;
 export const ACT_ROTATE_DAILY = 3;
 export const ACT_ROTATE_MLDSA = 4;
 export const ACT_ABORT = 5;
+export const ACT_SET_GUARDIANS = 6;
+export const ACT_SET_PASSKEY = 7;
+export const ACT_APPROVE_PROP = 8;
+export const ACT_PASSKEY_CHECKIN = 9;
 export const ASSET_USDC = 1;
 export const ASSET_XLM = 2;
 
