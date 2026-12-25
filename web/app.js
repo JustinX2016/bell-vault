@@ -525,6 +525,36 @@ async function computeMerkle() {
   out.textContent = `${head}\nRoot: ${lastComputedRoot}\n\n${JSON.stringify(root.members.map((m) => ({ heir: m.heir, share_bps: m.shareBps, sides: m.sides, siblings: m.siblings })), null, 2)}`;
 }
 
+/* ---------------- Console Workspace Tabs ---------------- */
+function openConsoleTab(name) {
+  document.querySelectorAll(".tool-tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+  document.querySelectorAll(".tab-pane").forEach((p) => p.classList.toggle("active", p.id === `pane-${name}`));
+}
+document.querySelectorAll(".tool-tab").forEach((btn) => {
+  btn.addEventListener("click", () => openConsoleTab(btn.dataset.tab));
+});
+document.querySelectorAll("[data-open-tab]").forEach((link) => {
+  link.addEventListener("click", () => openConsoleTab(link.dataset.openTab));
+});
+
+/* ---------------- Smooth Scroll Reveal ---------------- */
+if ("IntersectionObserver" in window) {
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("in");
+          io.unobserve(entry.target);
+        }
+      }
+    },
+    { threshold: 0.08 },
+  );
+  document.querySelectorAll(".reveal").forEach((elNode) => io.observe(elNode));
+} else {
+  document.querySelectorAll(".reveal").forEach((elNode) => elNode.classList.add("in"));
+}
+
 /* ---------------- Wire & Init ---------------- */
 el("copy-hero-contract").addEventListener("click", () => copyText(el("contract").value.trim(), "Contract ID copied"));
 el("copy-root").addEventListener("click", () => copyText(el("root").textContent, "Root copied"));

@@ -73,7 +73,7 @@
                 <h2 class="slide-h" data-i18n-html="s3_title">Hidden Heir List, <span class="accent">Dual-Asset Drip</span></h2>
                 <p data-i18n="s3_desc">Store heirs as one 32-byte SHA-256 Merkle root. After a missed check-in and veto window, both BELL and XLM vest linearly with zero stranded tokens.</p>
                 <div class="slide-actions">
-                  <a class="btn" href="#merkle-section" data-i18n="cta_merkle">Open Merkle Builder</a>
+                  <a class="btn" href="#live" data-open-tab="merkle" data-i18n="cta_merkle">Open Merkle Builder</a>
                   <a class="btn ghost" href="https://github.com/JustinX2016/bell-vault" target="_blank" rel="noreferrer">GitHub ↗</a>
                 </div>
               </div>
@@ -141,7 +141,7 @@
     </section>
 
     <!-- Simple 3-Step How It Works -->
-    <section id="how" class="section">
+    <section id="how" class="section reveal">
       <div class="wrap">
         <p class="kicker" data-i18n="how_kicker">Simple Overview</p>
         <h2 data-i18n="how_title">Three steps to protect long-term crypto.</h2>
@@ -167,7 +167,7 @@
     </section>
 
     <!-- Compact Threat -> Fix Matrix -->
-    <section id="solutions" class="section alt">
+    <section id="solutions" class="section alt reveal">
       <div class="wrap">
         <p class="kicker" data-i18n="sol_kicker">Why It Matters</p>
         <h2 data-i18n="sol_title">Four real risks, fixed inside the contract.</h2>
@@ -209,7 +209,7 @@
     </section>
 
     <!-- Interactive Phase Simulator -->
-    <section id="simulator" class="section">
+    <section id="simulator" class="section reveal">
       <div class="wrap">
         <p class="kicker" data-i18n="sim_kicker">Interactive Demo</p>
         <h2 data-i18n="sim_title">Slide the clock to watch permissions change.</h2>
@@ -267,7 +267,7 @@
     </section>
 
     <!-- Use Cases -->
-    <section id="usecases" class="section alt">
+    <section id="usecases" class="section alt reveal">
       <div class="wrap">
         <p class="kicker" data-i18n="use_kicker">Where It Fits</p>
         <h2 data-i18n="use_title">Practical for teams and families.</h2>
@@ -281,7 +281,7 @@
     </section>
 
     <!-- Live Testnet Console -->
-    <section id="live" class="section">
+    <section id="live" class="section reveal">
       <div class="wrap">
         <p class="kicker" data-i18n="live_kicker">Live Verification</p>
         <h2 data-i18n="live_title">Read directly from Stellar Testnet.</h2>
@@ -359,25 +359,35 @@
 
           <p id="live-note" class="live-note"></p>
 
-          <div class="sub-panel">
-            <h3>Heir Claim Lookup</h3>
-            <p class="muted">Checks persistent storage <code>DataKey::Heir(address)</code>.</p>
+          <!-- Clean Tabbed Workspace -->
+          <div class="tool-tabs" role="tablist" aria-label="Console Tools">
+            <button type="button" class="tool-tab active" role="tab" data-tab="tx">01 · On-Chain TXs (15)</button>
+            <button type="button" class="tool-tab" role="tab" data-tab="heir">02 · Heir Claim Lookup</button>
+            <button type="button" class="tool-tab" role="tab" data-tab="merkle">03 · Merkle Tree Builder</button>
+          </div>
+
+          <div class="tab-pane active" id="pane-tx">
+            <p class="kpi-sub" style="margin:0 0 14px;">All 15 transactions executed on Protocol 30 Testnet via <code>npm run judge:net</code>.</p>
+            <div id="tx-groups" class="tx-groups"></div>
+          </div>
+
+          <div class="tab-pane" id="pane-heir">
+            <p class="kpi-sub" style="margin:0 0 12px;">Checks persistent storage <code>DataKey::Heir(address)</code>.</p>
             <form id="heir-look" class="inline-form cols-3">
               <label class="field-label" for="heir-addr">Heir</label>
               <input id="heir-addr" type="text" autocomplete="off" spellcheck="false" placeholder="G… or C…">
-              <button type="submit" class="btn sm">Check</button>
+              <button type="submit" class="btn primary-blue sm">Check</button>
             </form>
             <p id="heir-note" class="live-note" style="margin-top:0;">Enter any heir address to verify claimed share &amp; drip progress.</p>
           </div>
 
-          <div class="sub-panel" id="merkle-section">
-            <h3>Merkle Heir Builder</h3>
-            <p class="muted">Runs locally with Web Crypto SHA-256. Warns if total shares exceed <code>10,000 bps</code>.</p>
+          <div class="tab-pane" id="pane-merkle">
+            <p class="kpi-sub" style="margin:0 0 12px;">Runs locally with Web Crypto SHA-256. Warns if total shares exceed <code>10,000 bps</code>.</p>
             <div id="heir-rows" class="heir-rows"></div>
             <div class="merkle-controls">
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button type="button" class="btn ghost sm" id="add-heir-row">+ Add Heir</button>
-                <button type="button" class="btn sm" id="compute-merkle">Compute Root</button>
+                <button type="button" class="btn primary-blue sm" id="compute-merkle">Compute Root</button>
                 <button type="button" class="btn ghost sm" id="copy-merkle-root">Copy Root</button>
               </div>
               <div class="bps-meter">
@@ -389,12 +399,6 @@
               </div>
             </div>
             <pre id="merkle-out" class="merkle-out"></pre>
-          </div>
-
-          <div class="sub-panel">
-            <h3>On-Chain Transaction Trail (15 TXs)</h3>
-            <p class="muted">Recorded from <code>npm run judge:net</code> on Stellar Testnet.</p>
-            <div id="tx-groups" class="tx-groups"></div>
           </div>
         </div>
       </div>

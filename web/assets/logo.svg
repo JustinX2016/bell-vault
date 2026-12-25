@@ -1,22 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0f2547"/>
-      <stop offset="100%" stop-color="#06101f"/>
+    <linearGradient id="b-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="52%" stop-color="#1d4ed8"/>
+      <stop offset="100%" stop-color="#0b2a6e"/>
     </linearGradient>
-    <linearGradient id="accent" x1="16" y1="10" x2="48" y2="54" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#60c5ff"/>
-      <stop offset="55%" stop-color="#3b82f6"/>
-      <stop offset="100%" stop-color="#1d4ed8"/>
+    <linearGradient id="b-shine" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="45%" stop-color="#38bdf8" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.18"/>
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1.5"/>
-  <!-- Outer Vault Shield -->
-  <path d="M32 10L50 17.5V31.5C50 42.6 42.2 51.3 32 54.5C21.8 51.3 14 42.6 14 31.5V17.5L32 10Z" stroke="url(#accent)" stroke-width="2.5" stroke-linejoin="round" fill="#0b1d38" fill-opacity="0.65"/>
-  <!-- Minimal Bell Silhouette -->
-  <path d="M32 19C26.8 19 23 23 23 28V34L20 38H44L41 34V28C41 23 37.2 19 32 19Z" fill="url(#accent)" fill-opacity="0.22" stroke="url(#accent)" stroke-width="2.2" stroke-linejoin="round"/>
-  <!-- Clapper / Node -->
-  <circle cx="32" cy="42.5" r="2.6" fill="#7dd3fc"/>
-  <!-- Top Keyhole Accent -->
-  <circle cx="32" cy="28" r="2.2" fill="#e0f2fe"/>
+  <!-- Squircle Icon Base -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#b-bg)"/>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#b-shine)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="#93c5fd" stroke-opacity="0.45" stroke-width="1.5"/>
+
+  <!-- Creative Bold Sans-Serif Geometric "B" (Pure White, Thick Strokes, No Serifs) -->
+  <!-- Cutout negative-space vault notch between the upper & lower bowls for modern edge -->
+  <path fill="#FFFFFF" fill-rule="evenodd" clip-rule="evenodd"
+    d="M17 13.5C17 12.67 17.67 12 18.5 12H34.5C41.8 12 46.8 16.05 46.8 22.35C46.8 26.3 44.6 29.4 40.95 30.8C45.35 32.05 48.2 35.4 48.2 40.15C48.2 47.1 42.9 52 34.95 52H18.5C17.67 52 17 51.33 17 50.5V13.5ZM26.6 20.1V27.6H33.65C36.25 27.6 37.85 26.2 37.85 23.85C37.85 21.5 36.25 20.1 33.65 20.1H26.6ZM26.6 35.2V43.9H34.35C37.3 43.9 39.05 42.2 39.05 39.55C39.05 36.9 37.3 35.2 34.35 35.2H26.6Z"/>
+
+  <!-- Creative Sky-Blue Vault Keyhole / Lock Node carved into lower bowl edge -->
+  <circle cx="33.8" cy="39.55" r="2.25" fill="#1d4ed8"/>
+  <!-- Crisp top-right geometric accent dot signifying post-quantum beacon -->
+  <rect x="47.2" y="12.2" width="5.6" height="5.6" rx="1.6" fill="#7dd3fc"/>
 </svg>
