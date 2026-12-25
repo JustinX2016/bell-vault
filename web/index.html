@@ -3,28 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bell Vault — Post-Quantum Custody &amp; Private Inheritance on Stellar</title>
-  <meta name="description" content="Stellar Protocol 30 (CAP-87) vault with ML-DSA-44 host verification, fixed-window spending budgets, private SHA-256 Merkle heir roots, and dual-asset linear drip.">
+  <title>Bell Vault — Post-Quantum Custody on Stellar Protocol 30</title>
+  <meta name="description" content="Post-quantum custody, 2-of-3 ML-DSA-44 governance, gasless Passkey check-in, and private Merkle inheritance on Stellar Protocol 30.">
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <header class="top">
     <div class="wrap bar">
       <a class="mark" href="#top">
-        <span class="mark-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6Z"/>
-            <path d="M9.5 19a2.5 2.5 0 0 0 5 0"/>
-          </svg>
-        </span>
-        <span>Bell Vault</span>
+        <img src="./assets/logo.svg" alt="Bell Vault logo" width="34" height="34">
+        <span>Bell <b>Vault</b></span>
       </a>
       <nav>
+        <a href="#how" data-i18n="nav_how">How It Works</a>
         <a href="#solutions" data-i18n="nav_solutions">Security</a>
         <a href="#simulator" data-i18n="nav_sim">Simulator</a>
-        <a href="#usecases" data-i18n="nav_uses">Use Cases</a>
         <a href="#live" data-i18n="nav_live">Live Console</a>
-        <a href="#limits" data-i18n="nav_limits">Limits</a>
         <div class="lang-toggle" role="group" aria-label="Language">
           <button type="button" class="lang-btn active" data-lang="en">EN</button>
           <button type="button" class="lang-btn" data-lang="vi">VI</button>
@@ -34,146 +29,191 @@
   </header>
 
   <main id="top">
-    <!-- Hero -->
-    <section class="hero">
-      <div class="wrap hero-grid">
-        <div>
-          <span class="pill"><span class="dot"></span> Stellar Protocol 30 · CAP-87 · Testnet Live</span>
-          <h1 data-i18n-html="hero_title">Quantum-Safe Custody &amp; <span class="accent">Private Inheritance</span></h1>
-          <p class="hero-sub" data-i18n="hero_sub">
-            A two-tier Soroban vault: an Ed25519 daily key spends inside a fixed window without resetting the budget, while one Protocol 30 host-verified ML-DSA-44 signature guards large transfers, key rotation, heir roots, and emergency abort.
-          </p>
-          <div class="hero-actions">
-            <a class="btn" href="#live" data-i18n="cta_console">Inspect Live Testnet</a>
-            <a class="btn ghost" href="#simulator" data-i18n="cta_sim">Try Phase Simulator</a>
-            <a class="btn ghost" href="https://github.com/JustinX2016/bell-vault" target="_blank" rel="noreferrer">GitHub ↗</a>
-          </div>
-          <div class="hero-meta">
-            <div class="meta-chip">
-              <span>Contract</span>
-              <strong id="hero-contract">CCX5RX…OTM6</strong>
-              <button type="button" class="btn ghost sm icon-only" id="copy-hero-contract">Copy</button>
-            </div>
-            <div class="meta-chip">
-              <a id="hero-expert" href="https://stellar.expert/explorer/testnet/contract/CCX5RXT6ZOFNZX4I2QWWOQNVZIE7PI6KJYBXFPOXNAJLWO6FV4C4OTM6" target="_blank" rel="noreferrer">Stellar Expert ↗</a>
-            </div>
-          </div>
-        </div>
-
-        <aside class="arch-card" aria-label="Bell Vault Architecture">
-          <div class="arch-head">
-            <span data-i18n="arch_title">Two-Key Security Model</span>
-            <span class="mono">bell-vault-v2</span>
-          </div>
-          <div class="arch-keys">
-            <div class="key-box">
-              <div class="key-tag" data-i18n="key_hot_tag">Daily Key</div>
-              <div class="key-name">Ed25519</div>
-              <p class="key-desc" data-i18n="key_hot_desc">Liveness check-in &amp; fixed-window allowance only. Cannot reopen budget.</p>
-            </div>
-            <div class="key-box cold">
-              <div class="key-tag" data-i18n="key_cold_tag">Cold Key (CAP-87)</div>
-              <div class="key-name">ML-DSA-44</div>
-              <p class="key-desc" data-i18n="key_cold_desc">Host-verified PQ signature bound to network_id + vault_strkey + nonce.</p>
-            </div>
-          </div>
-          <div class="arch-flow" aria-label="Lifecycle phases">
-            <div class="flow-step s0">0 · Active</div>
-            <div class="flow-step s1">1 · Veto</div>
-            <div class="flow-step s2">2 · Claim</div>
-            <div class="flow-step s3">3 · Drip</div>
-          </div>
-          <div class="arch-foot">
-            <div><span data-i18n="arch_heir">Heir Privacy:</span> <strong>SHA-256 Root</strong></div>
-            <div><span data-i18n="arch_assets">Assets:</span> <strong>BELL + XLM</strong></div>
-          </div>
-        </aside>
-      </div>
-    </section>
-
-    <!-- Verified Stats Strip -->
-    <section class="metrics" aria-label="Verified Build Metrics">
-      <div class="wrap metrics-grid">
-        <div class="metric">
-          <div class="metric-val">24,101<span>bytes</span></div>
-          <div class="metric-lbl" data-i18n="m1">Optimized Soroban Wasm (22 exported functions, native host crypto)</div>
-        </div>
-        <div class="metric">
-          <div class="metric-val">27 / 27<span>pass</span></div>
-          <div class="metric-lbl" data-i18n="m2">Rust unit tests (8 bell_math + 19 bell_vault incl. 2-of-3 &amp; P-256)</div>
-        </div>
-        <div class="metric">
-          <div class="metric-val">15<span>txs</span></div>
-          <div class="metric-lbl" data-i18n="m3">Recorded end-to-end Testnet transactions</div>
-        </div>
-        <div class="metric">
-          <div class="metric-val">2<span>tokens</span></div>
-          <div class="metric-lbl" data-i18n="m4">Dual-asset snapshot &amp; linear drip (no stranded XLM)</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Problem -> Solution -->
-    <section id="solutions" class="section">
+    <!-- Hero Smooth Banner Carousel -->
+    <section class="hero-slider-wrap">
       <div class="wrap">
-        <p class="kicker" data-i18n="sol_kicker">Threat → Defense Matrix</p>
-        <h2 data-i18n="sol_title">Four real custody failures, solved on-chain.</h2>
-        <p class="section-lede" data-i18n="sol_lede">Every claim below is enforced inside contracts/bell_vault/src/lib.rs and covered by automated regression tests plus live Testnet execution.</p>
+        <div class="hero-carousel" id="hero-carousel" aria-roledescription="carousel" aria-label="Key Features">
+          <div class="slides-track">
+            <!-- Slide 1 -->
+            <article class="slide active" data-slide="0">
+              <img class="slide-bg" src="./assets/slide-pq.svg" alt="" loading="eager">
+              <div class="slide-scrim"></div>
+              <div class="slide-content">
+                <span class="pill"><span class="dot"></span> Stellar Protocol 30 · CAP-87</span>
+                <h1 data-i18n-html="s1_title">Post-Quantum Custody, <span class="accent">Built for Real Funds</span></h1>
+                <p data-i18n="s1_desc">Daily spending stays capped inside a fixed window. High-value moves require native ML-DSA-44 verification — bound to this network and vault.</p>
+                <div class="slide-actions">
+                  <a class="btn" href="#live" data-i18n="cta_console">Inspect Live Contract</a>
+                  <a class="btn ghost" href="#simulator" data-i18n="cta_sim">Try Simulator</a>
+                </div>
+              </div>
+            </article>
 
-        <div class="grid-2">
+            <!-- Slide 2 -->
+            <article class="slide" data-slide="1">
+              <img class="slide-bg" src="./assets/slide-multisig.svg" alt="" loading="lazy">
+              <div class="slide-scrim"></div>
+              <div class="slide-content">
+                <span class="pill"><span class="dot"></span> Institutional Governance</span>
+                <h2 class="slide-h" data-i18n-html="s2_title">2-of-3 <span class="accent">ML-DSA-44</span> &amp; Gasless Passkey</h2>
+                <p data-i18n="s2_desc">One post-quantum signature per transaction through an on-chain proposal queue, timelocked key rotation, and P-256 Passkey check-in.</p>
+                <div class="slide-actions">
+                  <a class="btn" href="#solutions" data-i18n="cta_sec">See Security Model</a>
+                  <a class="btn ghost" href="https://github.com/JustinX2016/bell-vault/actions/runs/51706420351" target="_blank" rel="noreferrer">SEP-55 Verified ↗</a>
+                </div>
+              </div>
+            </article>
+
+            <!-- Slide 3 -->
+            <article class="slide" data-slide="2">
+              <img class="slide-bg" src="./assets/slide-inherit.jpg" alt="" loading="lazy">
+              <div class="slide-scrim"></div>
+              <div class="slide-content">
+                <span class="pill"><span class="dot"></span> Private Inheritance</span>
+                <h2 class="slide-h" data-i18n-html="s3_title">Hidden Heir List, <span class="accent">Dual-Asset Drip</span></h2>
+                <p data-i18n="s3_desc">Store heirs as one 32-byte SHA-256 Merkle root. After a missed check-in and veto window, both BELL and XLM vest linearly with zero stranded tokens.</p>
+                <div class="slide-actions">
+                  <a class="btn" href="#merkle-section" data-i18n="cta_merkle">Open Merkle Builder</a>
+                  <a class="btn ghost" href="https://github.com/JustinX2016/bell-vault" target="_blank" rel="noreferrer">GitHub ↗</a>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <button type="button" class="carousel-arrow prev" id="slide-prev" aria-label="Previous slide">‹</button>
+          <button type="button" class="carousel-arrow next" id="slide-next" aria-label="Next slide">›</button>
+
+          <div class="carousel-tabs" role="tablist">
+            <button type="button" class="carousel-tab active" role="tab" data-goto="0">
+              <strong data-i18n="tab1_t">01 · Post-Quantum Vault</strong>
+              <span data-i18n="tab1_s">ML-DSA-44 host verify</span>
+              <span class="tab-progress"></span>
+            </button>
+            <button type="button" class="carousel-tab" role="tab" data-goto="1">
+              <strong data-i18n="tab2_t">02 · 2-of-3 &amp; Passkey</strong>
+              <span data-i18n="tab2_s">Proposal queue + timelock</span>
+              <span class="tab-progress"></span>
+            </button>
+            <button type="button" class="carousel-tab" role="tab" data-goto="2">
+              <strong data-i18n="tab3_t">03 · Private Inheritance</strong>
+              <span data-i18n="tab3_s">Merkle root + dual drip</span>
+              <span class="tab-progress"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Quick Live Contract Strip -->
+        <div class="contract-strip">
+          <div class="strip-left">
+            <span>Testnet v0.2.0:</span>
+            <strong id="hero-contract">CCX5RXT6…OTM6</strong>
+            <button type="button" class="btn ghost sm icon-only" id="copy-hero-contract">Copy</button>
+          </div>
+          <div class="strip-links">
+            <a id="hero-expert" href="https://stellar.expert/explorer/testnet/contract/CCX5RXT6ZOFNZX4I2QWWOQNVZIE7PI6KJYBXFPOXNAJLWO6FV4C4OTM6" target="_blank" rel="noreferrer">Stellar Expert ↗</a>
+            <a href="https://github.com/JustinX2016/bell-vault/actions/runs/51706420351" target="_blank" rel="noreferrer">SEP-55 Attestation ↗</a>
+            <a href="https://github.com/JustinX2016/bell-vault" target="_blank" rel="noreferrer">Source Code ↗</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Verified Metrics -->
+      <div class="metrics">
+        <div class="wrap metrics-grid">
+          <div class="metric">
+            <div class="metric-val">24,101<span>bytes</span></div>
+            <div class="metric-lbl" data-i18n="m1">Optimized Wasm · 22 functions</div>
+          </div>
+          <div class="metric">
+            <div class="metric-val">27 / 27<span>pass</span></div>
+            <div class="metric-lbl" data-i18n="m2">Unit tests (math, PQ, 2-of-3, P-256)</div>
+          </div>
+          <div class="metric">
+            <div class="metric-val">15<span>txs</span></div>
+            <div class="metric-lbl" data-i18n="m3">Verified live on Stellar Testnet</div>
+          </div>
+          <div class="metric">
+            <div class="metric-val">SEP-55<span>green</span></div>
+            <div class="metric-lbl" data-i18n="m4">Signed GitHub provenance build</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Simple 3-Step How It Works -->
+    <section id="how" class="section">
+      <div class="wrap">
+        <p class="kicker" data-i18n="how_kicker">Simple Overview</p>
+        <h2 data-i18n="how_title">Three steps to protect long-term crypto.</h2>
+        <p class="section-lede" data-i18n="how_lede">No complicated custody setup. Keep daily spending smooth, large moves quantum-safe, and recovery automatic.</p>
+        <div class="grid-3">
           <article class="card">
-            <span class="threat-label" data-i18n="t1_tag">Threat 01 · Hot Key Drain</span>
-            <h3 data-i18n="t1_title">One leaked key empties the entire treasury</h3>
-            <p data-i18n="t1_prob">If a daily signer can reset its own spending cap by checking in, an attacker loops check_in() + withdraw() and drains 100% in seconds.</p>
-            <div class="fix-box">
-              <span class="fix-tag" data-i18n="fix_lbl">Bell Vault Fix (P0-1)</span>
-              <span data-i18n="t1_fix">Spending uses fixed budget_epoch = (now - start) / budget_ledgers. Calling check_in() extends liveness only and never resets spent.</span>
-            </div>
-            <div class="proof-tag">✓ check_in_does_not_reopen_the_budget</div>
+            <span class="step-num">01</span>
+            <h3 data-i18n="h1_t">Deposit &amp; Set Rules</h3>
+            <p data-i18n="h1_d">Put primary tokens and XLM into the vault. Set a spending cap, a check-in schedule, and an optional P-256 Passkey.</p>
           </article>
-
           <article class="card">
-            <span class="threat-label" data-i18n="t2_tag">Threat 02 · Quantum &amp; Replay Attacks</span>
-            <h3 data-i18n="t2_title">Classic keys are exposed; PQ sigs can replay</h3>
-            <p data-i18n="t2_prob">Long-lived reserves face "harvest now, decrypt later". Naive PQ contracts allow replaying a valid signature from Vault A onto Vault B.</p>
-            <div class="fix-box">
-              <span class="fix-tag" data-i18n="fix_lbl2">Bell Vault Fix (P0-2)</span>
-              <span data-i18n="t2_fix">Native Protocol 30 ml_dsa_44_verify (CAP-87) checks network_id(32) || vault_strkey(56) || action || nonce || payload under context bell-vault-v2.</span>
-            </div>
-            <div class="proof-tag">✓ signature_for_one_vault_does_not_open_another</div>
+            <span class="step-num">02</span>
+            <h3 data-i18n="h2_t">Spend Small, Guard Big</h3>
+            <p data-i18n="h2_d">Your daily key handles small bills inside a fixed window. Big transfers or key updates need ML-DSA-44 approval (solo or 2-of-3).</p>
           </article>
-
           <article class="card">
-            <span class="threat-label" data-i18n="t3_tag">Threat 03 · Silence, Archival &amp; Stranded XLM</span>
-            <h3 data-i18n="t3_title">Lost owner keys lock funds forever</h3>
-            <p data-i18n="t3_prob">Inactive vaults risk state archival on Soroban, and single-asset inheritance leaves secondary XLM balances trapped permanently.</p>
-            <div class="fix-box">
-              <span class="fix-tag" data-i18n="fix_lbl3">Bell Vault Fix (P0-3 &amp; P0-4)</span>
-              <span data-i18n="t3_fix">Heir records live in persistent storage with auto TTL extension (30→120d). First claim snapshots and drips BOTH primary token and XLM.</span>
-            </div>
-            <div class="proof-tag">✓ drip_pays_both_tokens · persistent TTL</div>
+            <span class="step-num">03</span>
+            <h3 data-i18n="h3_t">Recover Safely</h3>
+            <p data-i18n="h3_d">Miss a check-in and a veto window opens first. If silence continues, heirs claim privately via Merkle proof and stream both tokens.</p>
           </article>
+        </div>
+      </div>
+    </section>
 
+    <!-- Compact Threat -> Fix Matrix -->
+    <section id="solutions" class="section alt">
+      <div class="wrap">
+        <p class="kicker" data-i18n="sol_kicker">Why It Matters</p>
+        <h2 data-i18n="sol_title">Four real risks, fixed inside the contract.</h2>
+        <div class="grid-2" style="margin-top:22px;">
           <article class="card">
-            <span class="threat-label" data-i18n="t4_tag">Threat 04 · Public Heirs &amp; Lump-Sum Theft</span>
-            <h3 data-i18n="t4_title">On-chain wills paint targets on beneficiaries</h3>
-            <p data-i18n="t4_prob">Publishing names and percentages years early leaks wealth data, and paying 100% at once turns an heir’s key into the next single point of failure.</p>
-            <div class="fix-box">
-              <span class="fix-tag" data-i18n="fix_lbl4">Bell Vault Fix</span>
-              <span data-i18n="t4_fix">Only a 32-byte SHA-256 Merkle root sits on-chain until an heir claims. Payouts vest linearly over drip_ledgers; ML-DSA-44 can abort unpaid drip.</span>
+            <span class="threat-label" data-i18n="t1_tag">Hot Key Leak</span>
+            <h3 data-i18n="t1_title">Daily key loops check-in to drain all funds</h3>
+            <div class="fix-line">
+              <span class="fix-tag" data-i18n="fix_1">Fixed-Window Budget</span>
+              <span data-i18n="t1_fix">Checking in only restarts the liveness clock — it never resets your spending limit.</span>
             </div>
-            <div class="proof-tag">✓ heir_claim_drips_the_remainder_and_hides_the_unrevealed_leaf</div>
+          </article>
+          <article class="card">
+            <span class="threat-label" data-i18n="t2_tag">Quantum &amp; Replay</span>
+            <h3 data-i18n="t2_title">Classic keys age; signatures replay across vaults</h3>
+            <div class="fix-line">
+              <span class="fix-tag" data-i18n="fix_2">CAP-87 + bell-vault-v2</span>
+              <span data-i18n="t2_fix">ML-DSA-44 host verification binds every signature to network_id, contract address, and nonce.</span>
+            </div>
+          </article>
+          <article class="card">
+            <span class="threat-label" data-i18n="t3_tag">Single Cold Key</span>
+            <h3 data-i18n="t3_title">One compromised guardian replaces the key instantly</h3>
+            <div class="fix-line">
+              <span class="fix-tag" data-i18n="fix_3">2-of-3 Queue + Timelock</span>
+              <span data-i18n="t3_fix">Proposals verify one PQ signature per transaction, require threshold approvals, and wait out the timelock.</span>
+            </div>
+          </article>
+          <article class="card">
+            <span class="threat-label" data-i18n="t4_tag">Archival &amp; Trapped XLM</span>
+            <h3 data-i18n="t4_title">Quiet vaults expire or leave XLM stuck</h3>
+            <div class="fix-line">
+              <span class="fix-tag" data-i18n="fix_4">Persistent TTL + Dual Drip</span>
+              <span data-i18n="t4_fix">Heirs and proposals live in persistent storage (30→120d TTL). Claiming snapshots and drips both tokens.</span>
+            </div>
           </article>
         </div>
       </div>
     </section>
 
     <!-- Interactive Phase Simulator -->
-    <section id="simulator" class="section alt">
+    <section id="simulator" class="section">
       <div class="wrap">
-        <p class="kicker" data-i18n="sim_kicker">Interactive Lifecycle</p>
-        <h2 data-i18n="sim_title">Scrub the vault clock. See permissions &amp; drip live.</h2>
-        <p class="section-lede" data-i18n="sim_lede">Demo parameters: Check-in Period P = 12 ledgers · Veto Window V = 12 ledgers · Drip Window D = 24 ledgers (same contract fields support months or years).</p>
+        <p class="kicker" data-i18n="sim_kicker">Interactive Demo</p>
+        <h2 data-i18n="sim_title">Slide the clock to watch permissions change.</h2>
+        <p class="section-lede" data-i18n="sim_lede">Testnet demo windows: Check-in 12 · Veto 12 · Drip 24 ledgers (production uses months or years).</p>
 
         <div class="sim-shell">
           <div class="sim-top">
@@ -182,58 +222,43 @@
               <span class="mono" style="margin-left:10px; color:var(--muted); font-size:13px;" id="sim-ledger-lbl">L + 0 ledgers (~0s)</span>
             </div>
             <div class="sim-jumps">
-              <button type="button" class="sim-jump active" data-sim="0">Active (L+0)</button>
-              <button type="button" class="sim-jump" data-sim="15">Veto (L+15)</button>
-              <button type="button" class="sim-jump" data-sim="24">Claimable (L+24)</button>
-              <button type="button" class="sim-jump" data-sim="32">Drip 33% (L+32)</button>
-              <button type="button" class="sim-jump" data-sim="48">Drip 100% (L+48)</button>
+              <button type="button" class="sim-jump active" data-sim="0">Active</button>
+              <button type="button" class="sim-jump" data-sim="15">Veto</button>
+              <button type="button" class="sim-jump" data-sim="24">Claim</button>
+              <button type="button" class="sim-jump" data-sim="32">Drip 33%</button>
+              <button type="button" class="sim-jump" data-sim="48">Drip 100%</button>
             </div>
           </div>
 
           <div class="slider-wrap">
-            <input type="range" id="sim-slider" min="0" max="48" value="0" aria-label="Ledgers elapsed since last check-in">
+            <input type="range" id="sim-slider" min="0" max="48" value="0" aria-label="Ledgers elapsed">
             <div class="slider-ticks">
-              <span>L+0 Active</span>
-              <span>L+12 Veto starts</span>
-              <span>L+24 Claimable</span>
-              <span>L+36 Drip 50%</span>
-              <span>L+48 Full payout</span>
+              <span>L+0</span><span>L+12 Veto</span><span>L+24 Claim</span><span>L+36 50%</span><span>L+48 Done</span>
             </div>
           </div>
 
           <div class="sim-grid">
-            <div>
-              <table class="matrix-table">
-                <thead>
-                  <tr>
-                    <th data-i18n="mat_call">Contract Call</th>
-                    <th data-i18n="mat_signer">Signer</th>
-                    <th data-i18n="mat_status">Status Now</th>
-                  </tr>
-                </thead>
-                <tbody id="sim-matrix"></tbody>
-              </table>
-            </div>
+            <table class="matrix-table">
+              <thead>
+                <tr>
+                  <th data-i18n="mat_call">Action</th>
+                  <th data-i18n="mat_signer">Key</th>
+                  <th data-i18n="mat_status">Allowed?</th>
+                </tr>
+              </thead>
+              <tbody id="sim-matrix"></tbody>
+            </table>
 
             <div class="drip-panel">
-              <div style="font-size:12px; text-transform:uppercase; letter-spacing:0.1em; color:var(--gold); font-weight:700;" data-i18n="sim_drip_title">Simulated Dual-Asset Heir Drip (60% share)</div>
-              <p class="kpi-sub" id="sim-explain" style="margin-top:8px;">Active phase: owner controls the vault. Claiming is locked.</p>
+              <div style="font-size:11.5px; text-transform:uppercase; letter-spacing:0.1em; color:var(--cyan); font-weight:700;" data-i18n="sim_drip_title">60% Heir Payout Preview</div>
+              <p class="kpi-sub" id="sim-explain" style="margin-top:8px;"></p>
               <div class="drip-bar-group">
-                <div class="drip-row-head">
-                  <span>BELL (primary · 60% of 81)</span>
-                  <strong id="sim-bell">0 / 48.6 BELL</strong>
-                </div>
-                <div class="progress sky"><span id="sim-bell-bar"></span></div>
+                <div class="drip-row-head"><span>BELL</span><strong id="sim-bell">0 / 48.6 BELL</strong></div>
+                <div class="progress"><span id="sim-bell-bar"></span></div>
               </div>
               <div class="drip-bar-group">
-                <div class="drip-row-head">
-                  <span>XLM (secondary · 60% of 20)</span>
-                  <strong id="sim-xlm">0 / 12 XLM</strong>
-                </div>
+                <div class="drip-row-head"><span>XLM</span><strong id="sim-xlm">0 / 12 XLM</strong></div>
                 <div class="progress ok"><span id="sim-xlm-bar"></span></div>
-              </div>
-              <div class="kpi-sub" style="margin-top:14px;">
-                Exact integer rule: <code>vested = share × elapsed / 24</code>; final ledger pays the exact rounding remainder.
               </div>
             </div>
           </div>
@@ -241,48 +266,32 @@
       </div>
     </section>
 
-    <!-- Real-world Use Cases -->
-    <section id="usecases" class="section">
+    <!-- Use Cases -->
+    <section id="usecases" class="section alt">
       <div class="wrap">
-        <p class="kicker" data-i18n="use_kicker">Real-World Applications</p>
-        <h2 data-i18n="use_title">Built as a reusable Protocol 30 custody primitive.</h2>
-        <div class="grid-4" style="margin-top:24px;">
-          <article class="card">
-            <div class="use-icon">🏛</div>
-            <h3 data-i18n="u1_t">DAO Cold Treasury</h3>
-            <p data-i18n="u1_d">Give ops teams a fixed weekly allowance while protecting long-term reserves with post-quantum ML-DSA-44 approvals.</p>
-          </article>
-          <article class="card">
-            <div class="use-icon">🛡</div>
-            <h3 data-i18n="u2_t">Private Inheritance</h3>
-            <p data-i18n="u2_d">Commit family allocations as one 32-byte Merkle root off-chain. Heirs receive a linear dual-asset stream instead of a risky lump sum.</p>
-          </article>
-          <article class="card">
-            <div class="use-icon">⏱</div>
-            <h3 data-i18n="u3_t">Founder Continuity</h3>
-            <p data-i18n="u3_d">Eliminate single-key-person risk for startups holding protocol funds. The veto window prevents hostile takeover while alive.</p>
-          </article>
-          <article class="card">
-            <div class="use-icon">🔑</div>
-            <h3 data-i18n="u4_t">Drop-In Policy Vault</h3>
-            <p data-i18n="u4_d">Pair with any Ed25519 account or future WebAuthn passkey signer. Fee sponsorship keeps cold-key transactions gasless for users.</p>
-          </article>
+        <p class="kicker" data-i18n="use_kicker">Where It Fits</p>
+        <h2 data-i18n="use_title">Practical for teams and families.</h2>
+        <div class="grid-4" style="margin-top:22px;">
+          <article class="card"><div class="use-icon">🏛</div><h3 data-i18n="u1_t">DAO Treasury</h3><p data-i18n="u1_d">Ops spend daily allowance. Reserves stay behind 2-of-3 ML-DSA-44.</p></article>
+          <article class="card"><div class="use-icon">🛡</div><h3 data-i18n="u2_t">Family Estate</h3><p data-i18n="u2_d">Keep heir shares private until claim, paid out steadily over time.</p></article>
+          <article class="card"><div class="use-icon">⏱</div><h3 data-i18n="u3_t">Founder Backup</h3><p data-i18n="u3_d">Protect startup funds from single-key loss with a safe veto window.</p></article>
+          <article class="card"><div class="use-icon">🔑</div><h3 data-i18n="u4_t">Passkey Check-In</h3><p data-i18n="u4_d">Sponsor gasless P-256 check-ins from any modern device.</p></article>
         </div>
       </div>
     </section>
 
     <!-- Live Testnet Console -->
-    <section id="live" class="section alt">
+    <section id="live" class="section">
       <div class="wrap">
-        <p class="kicker" data-i18n="live_kicker">Live Testnet Verification Console</p>
-        <h2 data-i18n="live_title">Query the deployed contract directly.</h2>
-        <p class="section-lede" data-i18n="live_lede">Powered by the locally bundled Stellar SDK v17.5.0 (zero external CDN). Reads live RPC state from soroban-testnet.stellar.org.</p>
+        <p class="kicker" data-i18n="live_kicker">Live Verification</p>
+        <h2 data-i18n="live_title">Read directly from Stellar Testnet.</h2>
+        <p class="section-lede" data-i18n="live_lede">Zero external CDN — uses locally bundled Stellar SDK v17.5.0.</p>
 
         <div class="console-box">
           <form id="look" class="inline-form">
             <label class="field-label" for="contract">Contract ID</label>
             <input id="contract" type="text" autocomplete="off" spellcheck="false" placeholder="C…">
-            <button type="submit" class="btn sm">Read Live</button>
+            <button type="submit" class="btn sm">Refresh</button>
             <a id="contract-link" class="btn ghost sm" href="#" target="_blank" rel="noreferrer" hidden>Explorer ↗</a>
           </form>
 
@@ -293,93 +302,87 @@
               <div class="kpi-sub" id="checkin">—</div>
             </div>
             <div class="kpi">
-              <div class="kpi-lbl"><span>Current Ledger</span><span class="mono">P30</span></div>
+              <div class="kpi-lbl"><span>Ledger</span><span class="mono">P30</span></div>
               <div class="kpi-val" id="ledger">—</div>
               <div class="kpi-sub" id="wasm-short">Wasm: —</div>
             </div>
             <div class="kpi">
-              <div class="kpi-lbl"><span>Nonce / Generation</span></div>
+              <div class="kpi-lbl"><span>Nonce / Gen</span></div>
               <div class="kpi-val" id="nonce">—</div>
-              <div class="kpi-sub">ML-DSA-44 context: <code>bell-vault-v2</code></div>
+              <div class="kpi-sub"><code>bell-vault-v2</code></div>
             </div>
-
             <div class="kpi wide">
-              <div class="kpi-lbl"><span>Fixed-Window Spending Budget</span><span id="budget-reset" class="mono">resets @ —</span></div>
+              <div class="kpi-lbl"><span>Fixed-Window Budget</span><span id="budget-reset" class="mono">resets @ —</span></div>
               <div class="kpi-val" id="budget">—</div>
               <div class="progress warn" style="margin-top:8px;"><span id="budget-bar"></span></div>
             </div>
             <div class="kpi">
-              <div class="kpi-lbl"><span>Heir Claimed Share</span></div>
+              <div class="kpi-lbl"><span>Claimed Share</span></div>
               <div class="kpi-val" id="claimed">—</div>
-              <div class="progress sky" style="margin-top:8px;"><span id="claimed-bar"></span></div>
+              <div class="progress" style="margin-top:8px;"><span id="claimed-bar"></span></div>
             </div>
-
             <div class="kpi">
-              <div class="kpi-lbl"><span>Vault Balances (Live)</span></div>
+              <div class="kpi-lbl"><span>Vault Balances</span></div>
               <div class="kpi-val" id="balances">—</div>
             </div>
             <div class="kpi">
-              <div class="kpi-lbl"><span>Claim Snapshot (Gen)</span></div>
+              <div class="kpi-lbl"><span>Claim Snapshot</span></div>
               <div class="kpi-val" id="snapshot">—</div>
             </div>
             <div class="kpi">
               <div class="kpi-lbl"><span>Daily Owner</span></div>
-              <div class="kpi-val" id="owner" style="font-size:12.5px;">—</div>
+              <div class="kpi-val" id="owner" style="font-size:12px;">—</div>
             </div>
-
             <div class="kpi">
-              <div class="kpi-lbl"><span>PQ Governance (M-of-N)</span><span class="mono">CAP-87</span></div>
+              <div class="kpi-lbl"><span>PQ Governance</span><span class="mono">CAP-87</span></div>
               <div class="kpi-val" id="gov">—</div>
               <div class="kpi-sub" id="gov-sub">timelock: —</div>
             </div>
             <div class="kpi">
-              <div class="kpi-lbl"><span>Passkey Check-In</span><span class="mono">secp256r1</span></div>
+              <div class="kpi-lbl"><span>Passkey</span><span class="mono">P-256</span></div>
               <div class="kpi-val" id="passkey">—</div>
               <div class="kpi-sub" id="passkey-sub">nonce: —</div>
             </div>
             <div class="kpi">
               <div class="kpi-lbl"><span>Proposal Queue</span><span class="mono">1 sig/TX</span></div>
               <div class="kpi-val" id="proposals">—</div>
-              <div class="kpi-sub"><code>propose_pq → approve_pq → execute_pq</code></div>
+              <div class="kpi-sub"><code>propose → approve → execute</code></div>
             </div>
-
             <div class="kpi" style="grid-column: 1 / -1;">
               <div class="kpi-lbl">
-                <span>On-Chain Heir Merkle Root (32 bytes)</span>
-                <button type="button" class="btn ghost sm icon-only" id="copy-root">Copy Root</button>
+                <span>On-Chain Heir Merkle Root</span>
+                <button type="button" class="btn ghost sm icon-only" id="copy-root">Copy</button>
               </div>
-              <div class="kpi-val" id="root" style="font-size:12.5px;">—</div>
+              <div class="kpi-val" id="root" style="font-size:12px;">—</div>
             </div>
           </div>
 
           <p id="live-note" class="live-note"></p>
 
-          <!-- Heir Persistent Lookup -->
           <div class="sub-panel">
-            <h3>Persistent Heir Record Lookup</h3>
-            <p class="muted">Simulates <code>heir(address)</code> from Soroban persistent storage (<code>DataKey::Heir</code>).</p>
+            <h3>Heir Claim Lookup</h3>
+            <p class="muted">Checks persistent storage <code>DataKey::Heir(address)</code>.</p>
             <form id="heir-look" class="inline-form cols-3">
-              <label class="field-label" for="heir-addr">Heir Addr</label>
+              <label class="field-label" for="heir-addr">Heir</label>
               <input id="heir-addr" type="text" autocomplete="off" spellcheck="false" placeholder="G… or C…">
-              <button type="submit" class="btn sm">Check Heir</button>
+              <button type="submit" class="btn sm">Check</button>
             </form>
-            <p id="heir-note" class="live-note" style="margin-top:0;">Enter an address (try <code>GBO5MHEZOFIWNUJEYHZEQTCSITDAJWH6YYC3REKHF2MEBRLS6NRYRJXK</code> from the live Testnet claim).</p>
+            <p id="heir-note" class="live-note" style="margin-top:0;">Enter any heir address to verify claimed share &amp; drip progress.</p>
           </div>
 
-          <!-- Interactive Merkle Tree Builder -->
-          <div class="sub-panel">
-            <h3>Merkle Heir Tree Builder &amp; Validator</h3>
-            <p class="muted">Computes exact <code>bell-heir-v1</code> / <code>bell-node-v1</code> SHA-256 commitments locally via Web Crypto API. Immediately flags trees that do not sum to <code>10,000 bps</code>.</p>
+          <div class="sub-panel" id="merkle-section">
+            <h3>Merkle Heir Builder</h3>
+            <p class="muted">Runs locally with Web Crypto SHA-256. Warns if total shares exceed <code>10,000 bps</code>.</p>
             <div id="heir-rows" class="heir-rows"></div>
             <div class="merkle-controls">
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button type="button" class="btn ghost sm" id="add-heir-row">+ Add Heir</button>
-                <button type="button" class="btn sm" id="compute-merkle">Compute Root &amp; Proofs</button>
-                <button type="button" class="btn ghost sm" id="copy-merkle-root">Copy Computed Root</button>
+                <button type="button" class="btn sm" id="compute-merkle">Compute Root</button>
+                <button type="button" class="btn ghost sm" id="copy-merkle-root">Copy Root</button>
               </div>
               <div class="bps-meter">
                 <div class="drip-row-head" style="margin-bottom:4px;">
-                  <span style="color:var(--muted);">Total Allocation</span>
+                  <span style="color:var(--muted);">Total</span>
                   <strong id="bps-total">10000 / 10000 bps</strong>
                 </div>
                 <div class="progress ok" id="bps-progress"><span id="bps-bar" style="width:100%"></span></div>
@@ -388,29 +391,27 @@
             <pre id="merkle-out" class="merkle-out"></pre>
           </div>
 
-          <!-- Recorded TX Groups -->
           <div class="sub-panel">
-            <h3>Verified Testnet Transaction Audit Trail</h3>
-            <p class="muted">All 15 transactions executed on Protocol 30 Testnet via <code>npm run judge:net</code> (stored in <code>deployments.json</code>).</p>
+            <h3>On-Chain Transaction Trail (15 TXs)</h3>
+            <p class="muted">Recorded from <code>npm run judge:net</code> on Stellar Testnet.</p>
             <div id="tx-groups" class="tx-groups"></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Honesty & Limits -->
-    <section id="limits" class="section">
+    <!-- Transparency -->
+    <section id="limits" class="section alt">
       <div class="wrap">
         <p class="kicker" data-i18n="lim_kicker">Transparency</p>
-        <h2 data-i18n="lim_title">Honest boundaries &amp; known limits.</h2>
+        <h2 data-i18n="lim_title">What to know before using it.</h2>
         <ul class="honesty-grid">
-          <li><strong>CAP-87 Envelope Reality</strong>Stellar still requires an Ed25519 source account to pay transaction fees. ML-DSA-44 verification runs inside the contract host function.</li>
-          <li><strong>Hash Commitment, Not ZK</strong>The heir root is SHA-256. It hides the list before claim, but reveals the claiming heir’s address and basis points at claim time.</li>
-          <li><strong>No Yield Generation</strong>The drip distributes the vault’s own snapshotted balances (<code>BELL</code> + <code>XLM</code> on testnet). It is not interest and not a tokenized Treasury bill.</li>
-          <li><strong>Testnet Software</strong>Built on <code>soroban-sdk 30.0.0</code> and unaudited. Demo clocks are short (12 / 12 / 24 / 12 ledgers); production uses longer windows.</li>
-          <li><strong>Passkey (secp256r1)</strong><code>set_passkey</code> &amp; gasless <code>check_in_passkey</code> verify P-256 signatures natively on-chain (<code>passkey_secp256r1_check_in_and_replay_protection</code>).</li>
-          <li><strong>Institutional 2-of-3 ML-DSA-44</strong>On-chain proposal queue (<code>propose_pq</code> → <code>approve_pq</code> → <code>execute_pq</code>) enforces 1 PQ sig/TX + timelocked key rotation.</li>
-          <li><strong>SEP-55 Build Provenance</strong><code>.github/workflows/release.yml</code> attests the wasm build on tagged pushes. Attestation proves build provenance, not source safety.</li>
+          <li><strong>Envelope Signature</strong>Stellar still uses Ed25519 to pay fees; ML-DSA-44 runs inside the contract.</li>
+          <li><strong>SHA-256, Not ZK</strong>Heirs stay hidden until claim. Claiming reveals that heir and share.</li>
+          <li><strong>No Yield</strong>Drip pays snapshotted <code>BELL</code> + <code>XLM</code> balances only — not a T-bill.</li>
+          <li><strong>Testnet Only</strong>Built on <code>soroban-sdk 30.0.0</code>, unaudited, short demo clocks.</li>
+          <li><strong>Passkey Ready</strong><code>secp256r1_verify</code> is live on-chain and tested; browser WebAuthn UI comes next.</li>
+          <li><strong>SEP-55 Provenance</strong>Attestation proves GitHub build origin for the wasm hash, not a security audit.</li>
         </ul>
       </div>
     </section>
@@ -418,17 +419,21 @@
 
   <footer>
     <div class="wrap foot-row">
-      <div>Bell Vault · Stellar Protocol 30 (CAP-87) · <code>soroban-sdk 30.0.0</code> · <code>stellar-sdk 17.5.0</code></div>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <img src="./assets/logo.svg" alt="" width="22" height="22">
+        <span>Bell Vault · Stellar Protocol 30 · <code>soroban-sdk 30.0.0</code></span>
+      </div>
       <div>
-        <a href="https://github.com/JustinX2016/bell-vault" target="_blank" rel="noreferrer">GitHub Repo</a>
+        <a href="https://github.com/JustinX2016/bell-vault" target="_blank" rel="noreferrer">GitHub</a>
         &nbsp;·&nbsp;
-        <a href="https://stellar.expert/explorer/testnet/contract/CCX5RXT6ZOFNZX4I2QWWOQNVZIE7PI6KJYBXFPOXNAJLWO6FV4C4OTM6" target="_blank" rel="noreferrer">Stellar Expert</a>
+        <a href="https://github.com/JustinX2016/bell-vault/actions/runs/51706420351" target="_blank" rel="noreferrer">SEP-55</a>
+        &nbsp;·&nbsp;
+        <a href="https://stellar.expert/explorer/testnet/contract/CCX5RXT6ZOFNZX4I2QWWOQNVZIE7PI6KJYBXFPOXNAJLWO6FV4C4OTM6" target="_blank" rel="noreferrer">Explorer</a>
       </div>
     </div>
   </footer>
 
   <div id="toast" class="toast" role="status" aria-live="polite">Copied</div>
-
   <script src="./vendor/stellar-sdk.min.js"></script>
   <script type="module" src="./app.js"></script>
 </body>

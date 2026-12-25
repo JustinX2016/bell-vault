@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f2547"/>
+      <stop offset="100%" stop-color="#06101f"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="16" y1="10" x2="48" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60c5ff"/>
+      <stop offset="55%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1.5"/>
+  <!-- Outer Vault Shield -->
+  <path d="M32 10L50 17.5V31.5C50 42.6 42.2 51.3 32 54.5C21.8 51.3 14 42.6 14 31.5V17.5L32 10Z" stroke="url(#accent)" stroke-width="2.5" stroke-linejoin="round" fill="#0b1d38" fill-opacity="0.65"/>
+  <!-- Minimal Bell Silhouette -->
+  <path d="M32 19C26.8 19 23 23 23 28V34L20 38H44L41 34V28C41 23 37.2 19 32 19Z" fill="url(#accent)" fill-opacity="0.22" stroke="url(#accent)" stroke-width="2.2" stroke-linejoin="round"/>
+  <!-- Clapper / Node -->
+  <circle cx="32" cy="42.5" r="2.6" fill="#7dd3fc"/>
+  <!-- Top Keyhole Accent -->
+  <circle cx="32" cy="28" r="2.2" fill="#e0f2fe"/>
+</svg>
