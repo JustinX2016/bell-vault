@@ -1,109 +1,99 @@
-# Bell Vault
+# Bell Vault (`v1.0.0`)
 
-A Stellar testnet vault for **Protocol 30**. The owner checks in with an Ed25519 account and spends inside a fixed-window budget (`check_in` does **not** reopen the budget). High-value actions need one **ML-DSA-44** signature bound to the network id and vault address, verified by the Soroban host (`ml_dsa_44_verify`, CAP-87). Heirs are committed as a SHA-256 Merkle root and, after a missed check-in and a veto window, withdraw a linear drip of **both** configured vault token balances.
+**Quantum-Safe Custody, CAP-46 Smart Account, Gasless WebAuthn Passkey Vault, AI Agent x402 Budget Controller & Private Multi-Asset Inheritance on Stellar Protocol 30.**
 
-Demo clocks, stored on the contract: **12** ledgers of check-in, **12** of veto, **24** of drip, **12** of spending budget window. About one minute, one minute, two minutes, and one minute on testnet. The same fields accept longer periods.
+- **Live Interactive App (Mobile + Desktop)**: https://bell.astroteam.site
+- **Live Gasless Relayer API**: https://bell.astroteam.site/api/health
+- **Live 24/7 Watchdog & Auto-TTL Monitor**: https://bell.astroteam.site/api/watchdog
+- **Technical Architecture & Security Spec**: [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md)
+- **DoraHacks Submission Pitch & Demo Script**: [`docs/SUBMISSION_PITCH.md`](./docs/SUBMISSION_PITCH.md)
 
-## Judge
+---
 
-Local proof, no Docker, no Stellar CLI, no API key:
+## Live Testnet Deployment (`v1.0.0` · 2026-12-25)
 
+- **Contract ID**: [`CDCOI6JDMRV3X2DP7EDRGVAHLL5QYLFSJYKTHU2CGUERDVWIVF7P4X75`](https://stellar.expert/explorer/testnet/contract/CDCOI6JDMRV3X2DP7EDRGVAHLL5QYLFSJYKTHU2CGUERDVWIVF7P4X75)
+- **Wasm Hash (SHA-256)**: `3a3d7ba86369c22bc9192199b2a30169ae8fb36aca63be5f8611be0dfa3cce10` (`41,329 bytes` optimized, **35 exported functions**, including `__check_auth`)
+- **Final Inheritance Snapshot**: `81.0 BELL` (`810000000`) + `17.0 XLM` (`170000000`), `claimed_bps = 6000`
+- **Full Deployment JSON**: [`deployments.json`](./deployments.json)
+
+---
+
+## Core Capabilities (`v1.0.0`)
+
+1. **Native Protocol 30 `ML-DSA-44` (`CAP-87`)**: Host-verified NIST FIPS 204 post-quantum signatures bound via `bell-vault-v2` (`network_id || vault_strkey || action || nonce || payload`), with zero-CDN client-side browser signing via `@noble/post-quantum` (`web/vendor/pq-bundle.js`).
+2. **CAP-46 Soroban Smart Account (`__check_auth`)**: Implements `CustomAccountInterface` with `VaultAuthSig::{Mldsa, PasskeyRaw, PasskeyWebAuthn}` so the vault (`C...`) can directly authorize external DeFi dApps while Active — strictly blocking self-reentrancy (`SelfCallForbidden`) and Veto/Claimable drains (`VaultNotActive`).
+3. **Institutional M-of-N `ML-DSA-44` Proposal Queue (`1 PQ sig / TX`)**: Up to 5 guardians via `set_guardians`, `propose_pq` → `approve_pq` → `execute_pq`, duplicate-guardian bitmask protection, and mandatory `rotation_timelock`.
+4. **True 0 XLM Gasless WebAuthn Passkey (`secp256r1_verify` + VPS Relayer)**: Hardware TouchID / FaceID / Windows Hello (`check_in_webauthn`) and raw P-256 (`check_in_passkey`), sponsored at **0 XLM user fee** via [`services/relayer/server.mjs`](./services/relayer/server.mjs) (simulates on-chain before sponsoring).
+5. **AI Agent Spending Policy (`x402` / `MPP`)**: `set_agent_policy`, `agent_pay`, and 1-TX daily-owner kill-switch (`revoke_agent`) enforcing fixed-window budgets (`budget_epoch`) and strict merchant allowlists.
+6. **Multi-Asset SEP-41 (up to 6 tokens) + DeFi/RWA Yield Hook**: Add extra SEP-41 assets (`add_asset`) snapshotted & dripped alongside `BELL`/`USDC` and `XLM`; route idle funds via `set_yield_adapter` / `yield_deposit` with permissionless `yield_recall` auto-unwind during `Claimable`.
+7. **24/7 Dead-Man's-Switch Watchdog & Auto-TTL Keeper**: Polls registered vaults every 60s, dispatches Telegram / HTTPS webhook alerts before Veto, and sponsors `extend()` automatically to prevent Soroban archival.
+8. **Browser Interactive Studio & Encrypted Backups**: 1-click Testnet Vault deploy, Freighter wallet connect, AES-256-GCM `.bellkey.json` encrypted key backup/restore, SHA-256 Merkle Builder, and `.claimkit.json` Heir Claim Portal.
+
+---
+
+## Judge Verification
+
+### 1. Local Proof (no Docker, no CLI, no API key)
 ```bash
 npm run judge
 ```
+Runs JS codec vectors (`scripts/codec.mjs`), `bell_math` (**11/11**, including **12,000+ randomized property fuzz assertions**), and `bell_vault` (**24/24**, covering fixed-window budgets, ML-DSA-44 domain binding, 2-of-3 multisig queue + timelock, raw P-256 & W3C WebAuthn, multi-asset 3-token drip, AI Agent x402 whitelist + kill-switch, cross-contract `MockYieldPool` unwind, and CAP-46 `__check_auth`) — **35/35 tests passing**.
 
-That runs the JavaScript vectors (`scripts/codec.mjs`), `cargo test -p bell_math` (**8/8**), and `cargo test -p bell_vault` (**20/20**, including 2-of-3 `ML-DSA-44` multisig proposal queue, timelocked `rotate_mldsa`, raw P-256 `check_in_passkey`, and full W3C WebAuthn `check_in_webauthn`).
-
-Testnet sequence, after [Stellar CLI 30.0.1](https://github.com/stellar/stellar-cli/releases/tag/v30.0.1) is installed and `wasm32v1-none` is added:
-
+### 2. Live Protocol 30 Testnet End-to-End (`25` verified TXs)
 ```bash
 npm install
 npm run judge:net
 ```
 
-The script Friendbots four throwaway accounts (sponsor, issuer, and two heirs), opens trustlines, mints a 7-decimal asset named `BELL`, deposits both `BELL` (`100`) and `XLM` (`20`), verifies `check_in` does not reopen the spending budget, runs `withdraw_pq` and `set_heir_root` with `ML-DSA-44` (`bell-vault-v2`), waits past the veto window, claims the Merkle leaf, and drips both tokens. It does not use an OpenZeppelin relayer key. The Circle testnet USDC SAC is `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`; pass that address to `init` only when the depositor already holds it.
-
-## Live Testnet Deployment (v0.3.0 · 2026-12-25)
-
-- **Contract ID**: [`CC3PU6AV32I3OAB4IAVZHUK6QR2ZOISQ5CP3ZB4OS5PLSBJZKE3GQHAH`](https://stellar.expert/explorer/testnet/contract/CC3PU6AV32I3OAB4IAVZHUK6QR2ZOISQ5CP3ZB4OS5PLSBJZKE3GQHAH)
-- **Wasm Hash**: `d00d05380dc1e379abd42e4cf3ddca7379042f2c009a824773a80d9c7b297b7f` (`25,648` bytes optimized, `23` exported functions)
-- **Interactive Web App**: https://bell.astroteam.site *(1-click Testnet Vault deploy, browser `@noble/post-quantum` ML-DSA-44 signing, real W3C WebAuthn FaceID/TouchID/Windows Hello Passkey check-in + Software P-256 fallback, zero external CDN)*
-- **Final Snapshot**: `81.0 BELL` (`810000000`) + `20.0 XLM` (`200000000`), `claimed_bps = 6000`
-- **Full JSON**: [`deployments.json`](./deployments.json)
-
-## P2 & Browser Interactive Upgrades (v0.3.0)
-
-- **Real Browser ML-DSA-44 Signing (`@noble/post-quantum`)**: Locally bundled `web/vendor/pq-bundle.js` (`29.7 KB`) generates FIPS 204 `ML-DSA-44` keypairs and 2,420-byte signatures verified natively by Stellar Protocol 30 (`ml_dsa_44_verify`) directly from the browser.
-- **Full W3C WebAuthn Passkey (`check_in_webauthn`) + Raw P-256 (`check_in_passkey`)**: On-chain verification of `authenticatorData || SHA-256(clientDataJSON)` with base64url challenge binding via host `secp256r1_verify`.
-- **Institutional M-of-N `ML-DSA-44` Multisig (Proposal Queue)**: Upgrade from solo (`1-of-1`) to up to `5` guardians (`set_guardians`). Once `threshold >= 2`, direct single-sig calls revert and actions flow through `propose_pq` → `approve_pq` → `execute_pq` (verifying at most **1 `ML-DSA-44` signature per TX**).
-- **Timelocked Governance Rotation**: `rotate_mldsa` and `set_guardians` proposals cannot execute until `ledger >= created + rotation_timelock`.
-
-| Step | Transaction Hash (Stellar Expert) |
-| --- | --- |
-| `create_bell_sac` | [`998d69016c71…74ea209`](https://stellar.expert/explorer/testnet/tx/998d69016c71becce867b415f48fbd5a3ef4ec1ddecdb19ba7d81db2474ea209) |
-| `upload_wasm` | [`095dbaafd565…63622c0b`](https://stellar.expert/explorer/testnet/tx/095dbaafd5657518de48d033ab78529e52f6aeacc7b0c91deeae932963622c0b) |
-| `deploy_vault` | [`6581223d2d7d…1dab2c4c`](https://stellar.expert/explorer/testnet/tx/6581223d2d7dd9fe2a5025a562a15f46cfeee45f15cdba38e480cf541dab2c4c) |
-| `init` | [`7da043db1767…e67d0973b`](https://stellar.expert/explorer/testnet/tx/7da043db1767ff3566fd488f4b94157d67900e5b3d8ac7c0dc295f9e67d0973b) |
-| `deposit_bell` | [`eb5eeab7c843…3fea793ce`](https://stellar.expert/explorer/testnet/tx/eb5eeab7c843038f6c5f7ff09c428b04a966bae30c3c2c2f9d1b0a63fea793ce) |
-| `deposit_xlm` | [`a121a8e68e2d…68b445cdc`](https://stellar.expert/explorer/testnet/tx/a121a8e68e2d50384854ec82ba63c4f580d5f1a3598c2fbf5ee679d68b445cdc) |
-| `withdraw_daily` | [`e8cffe07dda9…31e57f41`](https://stellar.expert/explorer/testnet/tx/e8cffe07dda9ac508f50200bdd1f7e297c46d579f49579c89b9ab4fb31e57f41) |
-| `check_in` | [`58c139f91adc…69dcf11ad`](https://stellar.expert/explorer/testnet/tx/58c139f91adce7ef006d5c5b47794d76489b20363900498c0b6b54e69dcf11ad) |
-| `withdraw_pq_mldsa44` | [`6fed50814afe…2d91bf42`](https://stellar.expert/explorer/testnet/tx/6fed50814afe3f8ff3dbbfd23abe1134a34922a93f9a3501e87dd48b2d91bf42) |
-| `set_heir_root_mldsa44` | [`7566563f0ae2…c138e3c030`](https://stellar.expert/explorer/testnet/tx/7566563f0ae21f8c82815e388c04eb04a21d94333ff5ef891c61e4c138e3c030) |
-| `claim_heir` | [`44ae0c6e22be…54de3f28`](https://stellar.expert/explorer/testnet/tx/44ae0c6e22beac5362bf77e57647583698a9a27e47c51b7eabc3a9ad54de3f28) |
-| `withdraw_drip_dual` | [`d78d82c6744a…7810f2499`](https://stellar.expert/explorer/testnet/tx/d78d82c6744ae8027779ce21c5ed7352aef90ea874044130d6780e47810f2499) |
-
-## Web Console
-
-Open `web/index.html` (serves cleanly via any static server, e.g. `npx serve web`). Uses the **locally bundled** `web/vendor/stellar-sdk.min.js` (no external CDN dependency). Shows:
-- Live `status` fields (phase, ledger, check-in countdown, fixed-window budget, both token balances, dual-asset snapshot, nonce/generation, claimed bps, heir root, owner)
-- Persistent `heir(address)` lookup
-- Browser-side SHA-256 **Merkle Heir Tree Builder & Validator** (warns if shares exceed or fall short of `10,000` bps)
-- Clickable Stellar Expert transaction links from `deployments.json`
-
-## Actions
-
-| Call | Who signs | Effect |
+| # | Step | Transaction Hash (Stellar Expert) |
 | --- | --- | --- |
-| `deposit` | Depositor | Pulls primary (`asset = 1`) or secondary XLM (`asset = 2`) into the vault |
-| `check_in` | Daily owner | Allowed in Active and Veto. Restarts the liveness clock; **does not reset the budget** |
-| `withdraw` | Daily owner | Active only, inside the current fixed-window budget (`budget_ledgers`) |
-| `withdraw_pq` | ML-DSA-44 | Active only. Any positive amount. Does not spend the daily budget |
-| `set_heir_root` | ML-DSA-44 | Active or Veto. Replaces the 32-byte root |
-| `rotate_daily` / `rotate_mldsa` | ML-DSA-44 | Active or Veto |
-| `abort` | ML-DSA-44 | Any phase. Bumps generation, restarts the clock, stops unpaid drip |
-| `claim` | Heir account | Claimable or Streaming. Reveals one leaf and snapshots **both** vault token balances |
-| `withdraw_drip` | Heir account | Pays vested amounts of **both** tokens |
-| `extend` / `extend_heir` | Permissionless | Extends instance or persistent heir record TTL |
+| 1 | `create_bell_sac` | [`8d38d1cae63c…2f106a6f`](https://stellar.expert/explorer/testnet/tx/8d38d1cae63c0e2fded49988c5a0c32d19a6cf6cbcf8d9f73b218fea2f106a6f) |
+| 2 | `upload_wasm` | [`04948a878088…e6875e1c`](https://stellar.expert/explorer/testnet/tx/04948a878088507cf05b34e32ac26e79959cfb76f0610a2fddf8c8d1e6875e1c) |
+| 3 | `deploy_vault` | [`c7c988b8209d…070283d79`](https://stellar.expert/explorer/testnet/tx/c7c988b8209d69ef9c1f1259b1eee85fdfee03d5781d00d31457184070283d79) |
+| 4 | `init` | [`0880faeb0692…a741aa92`](https://stellar.expert/explorer/testnet/tx/0880faeb069249d753e6449839a778dfb3ef2a55061debf631b13a95a741aa92) |
+| 5 | `deposit_bell` / `deposit_xlm` | [`70d8d164f041…0554174a`](https://stellar.expert/explorer/testnet/tx/70d8d164f04134c1f64eb5c8ee95d47fdf47b1f4151128a80efd2d100554174a) · [`8977eb714277…586e0d8`](https://stellar.expert/explorer/testnet/tx/8977eb7142775a4536b69fdbbb7072a3eafb5565d8c2ff85b794d0957586e0d8) |
+| 6 | `withdraw_daily` & `check_in` | [`9360360dea72…ab17d71`](https://stellar.expert/explorer/testnet/tx/9360360dea72a1904fe1555dd1e1c1059a6a8214694517d65af3697bcab17d71) · [`6e6ac035a89d…db9cb1ad`](https://stellar.expert/explorer/testnet/tx/6e6ac035a89dda9d1a7537649888020ec478810eefee6f70c42b9883db9cb1ad) |
+| 7 | `set_passkey_mldsa44` & `check_in_passkey_p256` | [`ca9e960be33b…48acec0`](https://stellar.expert/explorer/testnet/tx/ca9e960be33bb6a6d6f3226d369bab693f14285f811b6a9ae8b460af448acec0) · [`2f4a2ec166fd…a548b4a`](https://stellar.expert/explorer/testnet/tx/2f4a2ec166fdc81c73167ac123f5cd789fe50889b054d1f06bc8a6846a548b4a) |
+| 8 | `set_agent_policy_mldsa44` & `agent_pay_x402` | [`32e7e3b7aabe…3d624274`](https://stellar.expert/explorer/testnet/tx/32e7e3b7aabea238906ee8d3ad0dc4c6b1f67ba82b11ec6ab5c67f193d624274) · [`8b93e039b61f…d6acb7e`](https://stellar.expert/explorer/testnet/tx/8b93e039b61f13c0567f95aac77e7606454a9bb6aaa7d55aef1feb9bad6acb7e) |
+| 9 | `revoke_agent_killswitch` | [`94d1d41faf4c…99d54b5`](https://stellar.expert/explorer/testnet/tx/94d1d41faf4c07754d92c4bbbdbebb268ef1fbc95fcf7733dfad8c9dd99d54b5) |
+| 10 | `withdraw_pq_mldsa44` & `set_heir_root_mldsa44` | [`41f96a52e6c3…2cb6d4cf`](https://stellar.expert/explorer/testnet/tx/41f96a52e6c3e2b3ebf9e345ffd9d5a6321ff7bc33d4cf538b6595812cb6d4cf) · [`8531b3f0a659…884c29ac`](https://stellar.expert/explorer/testnet/tx/8531b3f0a6594a5b617945f7b704a951a8f78de075804274879c284b884c29ac) |
+| 11 | `set_guardians_2of3` → `propose_pq_g1` | [`c04f81422f4f…21fbf43e`](https://stellar.expert/explorer/testnet/tx/c04f81422f4fcdc85f7162d495814cc00a55ebc661eed3ce39d35c5521fbf43e) · [`50e489b98c96…a3f0d85fa`](https://stellar.expert/explorer/testnet/tx/50e489b98c96ab6020fe93de261ffd70f75b5861ee3e8d07e9754d5a3f0d85fa) |
+| 12 | `approve_pq_g2` → `execute_pq_2of3` | [`1124089a4bce…b9afe443`](https://stellar.expert/explorer/testnet/tx/1124089a4bce4fc71cd937da2867d59b714196e52a46f170ea439f3eb9afe443) · [`4793add75d1a…87a1eb4b`](https://stellar.expert/explorer/testnet/tx/4793add75d1af80c0403a1a7b84fb0545f154023f5c098f30ab2894b87a1eb4b) |
+| 13 | `claim_heir` & `withdraw_drip_dual` | [`b496b4097b0c…318bb6c5e`](https://stellar.expert/explorer/testnet/tx/b496b4097b0c4271da35096413689894758b778c278382b7601804b318bb6c5e) · [`e30f712380e8…dadee5c3`](https://stellar.expert/explorer/testnet/tx/e30f712380e85e7e479ae7c5a28439f4b9b96fa04665654b54be7088dadee5c3) |
 
-## ML-DSA-44 Message Format (`bell-vault-v2`)
+---
 
-Signed bytes: `network_id(32) || vault_strkey(56) || action_u32_be || nonce_u64_be || payload`.  
-Context (passed separately to `ml_dsa_44_verify`): `bell-vault-v2`.  
-Binding `network_id` and `vault_strkey` prevents cross-network and cross-vault signature replay when one ML-DSA key guards multiple vaults. Nonce increments only after host verification succeeds.
+## Contract Actions (35 Exported Functions)
 
-Actions: withdraw `1`, set root `2`, rotate daily `3`, rotate ML-DSA `4`, abort `5`.  
-Withdraw payload: `asset_u8 || amount_i128_be || recipient strkey`. Root payload: 32 raw bytes. Abort payload: empty.  
-Merkle leaf: `bell-heir-v1 || strkey || share_bps_u32_be`. Parent: `bell-node-v1 || left || right`. Bit `i` of `sides` means the running node is the right child.
+| Category | Functions | Authorization |
+| --- | --- | --- |
+| **Core & Daily** | `init`, `deposit`, `withdraw`, `check_in`, `status`, `assets` | Daily Owner (Ed25519) · Fixed-window budget |
+| **Gasless Passkey** | `set_passkey`, `check_in_passkey`, `check_in_webauthn` | `secp256r1_verify` (P-256 / W3C WebAuthn · 0 XLM via Relayer) |
+| **Solo Post-Quantum** | `withdraw_pq`, `set_heir_root`, `rotate_daily`, `rotate_mldsa`, `abort` | `ml_dsa_44_verify` (CAP-87 · `bell-vault-v2`) |
+| **Institutional M-of-N** | `set_guardians`, `propose_pq`, `approve_pq`, `execute_pq`, `get_proposal` | 1 `ML-DSA-44` sig/TX + `rotation_timelock` |
+| **Multi-Asset & Yield** | `add_asset`, `set_yield_adapter`, `yield_deposit`, `yield_recall`, `get_yield_adapter` | `ML-DSA-44` (permissionless `yield_recall` in `Claimable`) |
+| **AI Agent (`x402`/`MPP`)** | `set_agent_policy`, `agent_pay`, `revoke_agent`, `get_agent_policy` | Agent fixed window + whitelist · Owner kill-switch |
+| **Inheritance & TTL** | `claim`, `withdraw_drip`, `heir`, `heir_extra`, `extend`, `extend_heir` | SHA-256 Merkle proof · Persistent storage (`30→120d`) |
+| **CAP-46 Smart Account** | `__check_auth` | `VaultAuthSig::{Mldsa, PasskeyRaw, PasskeyWebAuthn}` (Active only) |
+
+---
 
 ## Honesty & Limits
 
-- CAP-87 does not change transaction envelopes. The network still requires an Ed25519 source account to pay fees.
-- The heir root is a SHA-256 hash commitment, not a zero-knowledge proof. The contract refuses claims pushing `claimed_bps` over `10000`; unclaimed basis points stay in the vault.
-- The drip pays the vault’s own snapshotted balances (`BELL` + `XLM` on testnet). Later deposits are not added to that snapshot. This is not interest and not a Treasury bill.
-- Passkey (`Secp256r1` WebAuthn) is not on the judge path yet.
-- ML-DSA-65 and ML-DSA-87 are not used. Each transaction verifies at most one ML-DSA-44 signature.
-- `soroban-sdk 30.0.0` is the Protocol 30 SDK. This contract is **not audited** — Testnet only.
-- SEP-55: `.github/workflows/release.yml` builds with `source_repo` and attests the wasm on a tagged push (`v*`). `gh attestation verify` validates provenance; it does not prove the source is safe.
+- **Testnet Only & Unaudited**: Built on `soroban-sdk 30.0.0` (Protocol 30 Testnet) with 35 unit/property-fuzz tests; requires an independent security audit and Protocol 30 Mainnet activation prior to mainnet funds.
+- **Gasless Relayer Scope**: The live VPS Fee-Sponsor Relayer sponsors verified Testnet Passkey check-ins and TTL extensions with rate limiting and pre-simulation; production mainnet relayers should use an HSM and stake/fee controls.
+- **SHA-256 Merkle Privacy**: Unclaimed heirs remain completely absent from ledger state until claim; claiming reveals that heir's address and basis points.
+- **SEP-55 Provenance**: `.github/workflows/release.yml` produces deterministic `wasm32v1-none` artifacts with signed GitHub Attestations verifying exact source-to-wasm origin (not a substitute for a security audit).
 
 ## Layout
 
-```
-contracts/bell_vault   Soroban contract, soroban-sdk 30.0.0
-crates/bell_math       Fixed budget windows, drip math, Merkle hashes
+```text
+contracts/bell_vault   Soroban v1.0.0 contract (soroban-sdk 30.0.0, 35 functions, CAP-46)
+crates/bell_math       Fixed budget windows, drip remainder math, Merkle hashes + 12K fuzz tests
 crates/bell_sign       Dev ML-DSA-44 signer (fips204) used by judge:net
-scripts/codec.mjs      JS codec matching bell_math and bell-vault-v2
-scripts/judge.mjs      Local judge (no Docker, no CLI, no API key)
-scripts/judge-net.mjs  Testnet end-to-end deployment & verification
-web/                   Interactive console (locally bundled SDK)
+services/relayer       Gasless Passkey Fee-Sponsor Relayer + 24/7 Watchdog & Auto-TTL systemd service
+scripts/               codec.mjs, judge.mjs, judge-net.mjs
+web/                   Mobile-first Zero-CDN Interactive Studio, Watchdog Panel & Heir Claim Portal
+docs/                  ARCHITECTURE.md & SUBMISSION_PITCH.md
 ```

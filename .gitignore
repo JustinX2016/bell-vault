@@ -6,3 +6,4 @@ node_modules
 web/config.local.js
 *.wasm
 test_snapshots
+services/relayer/data

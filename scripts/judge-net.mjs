@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, sign as nodeSign } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,11 +16,19 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import {
+  ACT_APPROVE_PROP,
+  ACT_PASSKEY_CHECKIN,
+  ACT_SET_AGENT,
+  ACT_SET_GUARDIANS,
+  ACT_SET_PASSKEY,
   ACT_SET_ROOT,
   ACT_WITHDRAW,
   ASSET_USDC,
   ASSET_XLM,
+  agentPolicyPayload,
+  approvePayload,
   buildTree,
+  guardiansPayload,
   pqMessage,
   withdrawPayload,
 } from "./codec.mjs";
@@ -30,14 +38,41 @@ const RPC_URL = "https://soroban-testnet.stellar.org";
 const PASSPHRASE = Networks.TESTNET;
 const FEE = "50000000";
 const LIMIT = 10_0000000n;
-const BUDGET_LEDGERS = 12;
-const PERIOD = 12;
+const BUDGET_LEDGERS = 16;
+const PERIOD = 16;
 const VETO_LEDGERS = 12;
 const DRIP_LEDGERS = 24;
 const DEPOSIT = 100_0000000n;
 const DEPOSIT_XLM = 20_0000000n;
 const SMALL = 4_0000000n;
 const LARGE = 15_0000000n;
+
+const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+const P256_HALF_N = P256_N >> 1n;
+
+function normalizeLowS(sig64) {
+  const r = sig64.subarray(0, 32);
+  let s = BigInt("0x" + sig64.subarray(32, 64).toString("hex"));
+  if (s > P256_HALF_N) s = P256_N - s;
+  const sBuf = Buffer.from(s.toString(16).padStart(64, "0"), "hex");
+  return Buffer.concat([r, sBuf]);
+}
+
+function makePasskey() {
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const spki = publicKey.export({ type: "spki", format: "der" });
+  const pk65 = spki.subarray(spki.length - 65);
+  if (pk65.length !== 65 || pk65[0] !== 0x04) throw new Error("invalid p256 pk");
+  return { pk65, privateKey };
+}
+
+function scU64(value) {
+  return xdr.ScVal.scvU64(xdr.Uint64.fromString(BigInt(value).toString()));
+}
+
+function scBool(value) {
+  return xdr.ScVal.scvBool(Boolean(value));
+}
 
 const server = new rpc.Server(RPC_URL);
 const txs = [];
@@ -254,12 +289,14 @@ async function main() {
   const issuer = Keypair.random();
   const heir = Keypair.random();
   const other = Keypair.random();
+  const agent = Keypair.random();
   console.log(`sponsor ${sponsor.publicKey()}`);
   console.log(`heir ${heir.publicKey()}`);
   await fund(sponsor.publicKey());
   await fund(issuer.publicKey());
   await fund(heir.publicKey());
   await fund(other.publicKey());
+  await fund(agent.publicKey());
 
   const bell = new Asset("BELL", issuer.publicKey());
   await submit(issuer, [Operation.createStellarAssetContract({ asset: bell })], "create_bell_sac");
@@ -338,7 +375,53 @@ async function main() {
   ]);
   console.log("large daily withdraw reverted");
 
+  // v1.0.0 Passkey P-256 registration + on-chain secp256r1_verify check-in
+  const passkey = makePasskey();
   let state = await statusOf(sponsor, contractId);
+  const pkMsg = pqMessage(PASSPHRASE, contractId, ACT_SET_PASSKEY, num(state.nonce), passkey.pk65);
+  await submit(
+    sponsor,
+    [vault.call("set_passkey", scBytes(passkey.pk65), scBytes(sign(secretHex, pkMsg)))],
+    "set_passkey_mldsa44",
+  );
+  state = await statusOf(sponsor, contractId);
+  const ciMsg = pqMessage(PASSPHRASE, contractId, ACT_PASSKEY_CHECKIN, num(state.passkey_nonce), Buffer.alloc(0));
+  const ciSig = normalizeLowS(nodeSign("sha256", ciMsg, { key: passkey.privateKey, dsaEncoding: "ieee-p1363" }));
+  await submit(sponsor, [vault.call("check_in_passkey", scBytes(ciSig))], "check_in_passkey_p256");
+
+  // v1.0.0 AI Agent Spending Policy (x402/MPP whitelist + fixed budget + kill-switch)
+  state = await statusOf(sponsor, contractId);
+  const agentLimit = 5_0000000n;
+  const agentPayload = agentPolicyPayload(agent.publicKey(), agentLimit, 12, true, [sponsor.publicKey()]);
+  const agentMsg = pqMessage(PASSPHRASE, contractId, ACT_SET_AGENT, num(state.nonce), agentPayload);
+  await submit(
+    sponsor,
+    [
+      vault.call(
+        "set_agent_policy",
+        scAddress(agent.publicKey()),
+        scI128(agentLimit),
+        scU32(12),
+        xdr.ScVal.scvVec([scAddress(sponsor.publicKey())]),
+        scBool(true),
+        scBytes(sign(secretHex, agentMsg)),
+      ),
+    ],
+    "set_agent_policy_mldsa44",
+  );
+  await submit(
+    agent,
+    [vault.call("agent_pay", scAddress(agent.publicKey()), scAddress(sponsor.publicKey()), scU32(ASSET_XLM), scI128(2_0000000n))],
+    "agent_pay_x402",
+  );
+  await expectRevert(agent, [
+    vault.call("agent_pay", scAddress(agent.publicKey()), scAddress(other.publicKey()), scU32(ASSET_XLM), scI128(1_0000000n)),
+  ]);
+  console.log("unapproved merchant reverted for AI agent");
+  await submit(sponsor, [vault.call("revoke_agent", scAddress(agent.publicKey()))], "revoke_agent_killswitch");
+
+  // Solo ML-DSA-44 withdraw + Merkle Heir Root commit
+  state = await statusOf(sponsor, contractId);
   const withdrawMessage = pqMessage(
     PASSPHRASE,
     contractId,
@@ -371,6 +454,53 @@ async function main() {
     [vault.call("set_heir_root", scBytes(tree.hash), scBytes(sign(secretHex, rootMessage)))],
     "set_heir_root_mldsa44",
   );
+
+  // Refresh liveness via Passkey right before 2-of-3 PQ governance test
+  state = await statusOf(sponsor, contractId);
+  const ciMsg2 = pqMessage(PASSPHRASE, contractId, ACT_PASSKEY_CHECKIN, num(state.passkey_nonce), Buffer.alloc(0));
+  const ciSig2 = normalizeLowS(nodeSign("sha256", ciMsg2, { key: passkey.privateKey, dsaEncoding: "ieee-p1363" }));
+  await submit(sponsor, [vault.call("check_in_passkey", scBytes(ciSig2))], "check_in_passkey_refresh");
+
+  // v1.0.0 Institutional 2-of-3 ML-DSA-44 Proposal Queue (1 PQ sig per TX)
+  const g2 = keygen();
+  const g3 = keygen();
+  const gKeys = [Buffer.from(publicHex, "hex"), Buffer.from(g2.publicHex, "hex"), Buffer.from(g3.publicHex, "hex")];
+  state = await statusOf(sponsor, contractId);
+  const govPayload = guardiansPayload(gKeys, 2, 2);
+  const govMsg = pqMessage(PASSPHRASE, contractId, ACT_SET_GUARDIANS, num(state.nonce), govPayload);
+  await submit(
+    sponsor,
+    [
+      vault.call(
+        "set_guardians",
+        xdr.ScVal.scvVec(gKeys.map((k) => scBytes(k))),
+        scU32(2),
+        scU32(2),
+        scBytes(sign(secretHex, govMsg)),
+      ),
+    ],
+    "set_guardians_2of3",
+  );
+
+  const propPayload = withdrawPayload(ASSET_XLM, 1_0000000n, sponsor.publicKey());
+  state = await statusOf(sponsor, contractId);
+  const propMsg = pqMessage(PASSPHRASE, contractId, ACT_WITHDRAW, num(state.nonce), propPayload);
+  const propRes = await submit(
+    sponsor,
+    [vault.call("propose_pq", scU32(0), scU32(ACT_WITHDRAW), scBytes(propPayload), scBytes(sign(secretHex, propMsg)))],
+    "propose_pq_g1",
+  );
+  const proposalId = Number(scValToNative(retval(propRes)));
+
+  state = await statusOf(sponsor, contractId);
+  const apprPayload = approvePayload(proposalId, propPayload);
+  const apprMsg = pqMessage(PASSPHRASE, contractId, ACT_APPROVE_PROP, num(state.nonce), apprPayload);
+  await submit(
+    sponsor,
+    [vault.call("approve_pq", scU64(proposalId), scU32(1), scBytes(sign(g2.secretHex, apprMsg)))],
+    "approve_pq_g2",
+  );
+  await submit(sponsor, [vault.call("execute_pq", scU64(proposalId))], "execute_pq_2of3");
 
   state = await statusOf(sponsor, contractId);
   const claimAt = num(state.last_checkin) + num(state.period) + num(state.veto_ledgers);

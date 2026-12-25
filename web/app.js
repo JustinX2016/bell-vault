@@ -1,5 +1,5 @@
-import { CONFIG } from "./config.js";
-import { initStudio } from "./studio.js";
+import { CONFIG } from "./config.js?v=1.0.0";
+import { initStudio } from "./studio.js?v=1.0.0";
 
 const EXPERT_BASE = "https://stellar.expert/explorer/testnet";
 const LEDGER_SECONDS = 5;
@@ -243,6 +243,7 @@ const I18N = {
 let lang = "en";
 let lastStatus = null;
 let lastComputedRoot = "";
+let lastComputedMembers = [];
 const el = (id) => document.getElementById(id);
 const toastEl = el("toast");
 let toastTimer = null;
@@ -438,6 +439,12 @@ async function read(contractId) {
   if (status.next_proposal_id !== undefined) {
     el("proposals").textContent = `${Math.max(0, Number(status.next_proposal_id) - 1)} submitted`;
   }
+  if (el("smart-acct")) {
+    el("smart-acct").textContent = status.smart_account ? "__check_auth Active" : "Standard Vault";
+    const totalAssets = 2 + Number(status.extra_asset_count ?? 0);
+    const yieldTxt = status.yield_adapter_set ? `yield ${fmtAmount(status.yield_deployed, code)}` : "yield off";
+    el("smart-acct-sub").textContent = `${totalAssets} SEP-41 assets · ${yieldTxt}`;
+  }
   el("live-note").textContent = PHASE_WHY[lang][phaseName] ?? "";
 }
 function countdownText(phaseIdx, ledger, last, period, veto) {
@@ -464,22 +471,43 @@ async function readHeir(contractId, heirAddr) {
 const TX_GROUP_MAP = [
   { title: "1 · Setup & Token", keys: ["create_bell_sac", "trust_sponsor_bell", "trust_heir_bell", "mint_bell"] },
   { title: "2 · Deploy & Fund", keys: ["upload_wasm", "deploy_vault", "init", "deposit_bell", "deposit_xlm"] },
-  { title: "3 · Budget & ML-DSA-44", keys: ["withdraw_daily", "check_in", "withdraw_pq_mldsa44", "set_heir_root_mldsa44"] },
-  { title: "4 · Claim & Dual Drip", keys: ["claim_heir", "withdraw_drip_dual"] },
+  { title: "3 · Daily & Passkey P-256", keys: ["withdraw_daily", "check_in", "set_passkey_mldsa44", "check_in_passkey_p256", "check_in_passkey_refresh"] },
+  { title: "4 · AI Agent x402 / MPP", keys: ["set_agent_policy_mldsa44", "agent_pay_x402", "revoke_agent_killswitch"] },
+  { title: "5 · ML-DSA-44 & 2-of-3 Queue", keys: ["withdraw_pq_mldsa44", "set_heir_root_mldsa44", "set_guardians_2of3", "propose_pq_g1", "approve_pq_g2", "execute_pq_2of3"] },
+  { title: "6 · Inheritance Claim & Drip", keys: ["claim_heir", "withdraw_drip_dual"] },
 ];
 function renderTxGroups(items) {
   const container = el("tx-groups");
   container.innerHTML = "";
+  const tabBtn = el("tx-tab-btn");
+  if (tabBtn) tabBtn.textContent = `05 · Verified TXs (${items.length})`;
   const byStep = new Map(items.map((x) => [x.step, x]));
+  const seen = new Set();
   for (const grp of TX_GROUP_MAP) {
     const matched = grp.keys.map((k) => byStep.get(k)).filter(Boolean);
     if (!matched.length) continue;
+    matched.forEach((m) => seen.add(m.step));
     const card = document.createElement("div");
     card.className = "tx-group";
     card.innerHTML = `<h4>${grp.title}</h4>`;
     const ul = document.createElement("ul");
     ul.className = "tx-list";
     for (const item of matched) {
+      const li = document.createElement("li");
+      li.innerHTML = `<span class="tx-step">${item.step}</span><a href="${EXPERT_BASE}/tx/${encodeURIComponent(item.hash)}" target="_blank" rel="noreferrer">${item.hash.slice(0, 10)}…${item.hash.slice(-8)} ↗</a>`;
+      ul.appendChild(li);
+    }
+    card.appendChild(ul);
+    container.appendChild(card);
+  }
+  const rest = items.filter((x) => !seen.has(x.step));
+  if (rest.length) {
+    const card = document.createElement("div");
+    card.className = "tx-group";
+    card.innerHTML = "<h4>Other Verified TXs</h4>";
+    const ul = document.createElement("ul");
+    ul.className = "tx-list";
+    for (const item of rest) {
       const li = document.createElement("li");
       li.innerHTML = `<span class="tx-step">${item.step}</span><a href="${EXPERT_BASE}/tx/${encodeURIComponent(item.hash)}" target="_blank" rel="noreferrer">${item.hash.slice(0, 10)}…${item.hash.slice(-8)} ↗</a>`;
       ul.appendChild(li);
@@ -561,9 +589,100 @@ async function computeMerkle() {
   }
   const root = nodes[0];
   lastComputedRoot = toHex(root.hash);
+  lastComputedMembers = root.members;
   const head = total === 10000 ? "OK · 10,000 bps (100%)" : total > 10000 ? `WARNING · ${total} bps (> 10,000)` : `NOTE · ${total} bps (< 10,000)`;
   out.className = total > 10000 ? "merkle-out warn" : "merkle-out ok";
   out.textContent = `${head}\nRoot: ${lastComputedRoot}\n\n${JSON.stringify(root.members.map((m) => ({ heir: m.heir, share_bps: m.shareBps, sides: m.sides, siblings: m.siblings })), null, 2)}`;
+}
+
+/* ---------------- Heir Claim Kit Export & Verify ---------------- */
+function fromHex(hex) {
+  const c = String(hex || "").trim();
+  const out = new Uint8Array(c.length / 2);
+  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(c.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+async function verifyClaimKit(kit) {
+  const out = el("ck-out");
+  const entry = kit?.heirs ? kit.heirs[0] : kit;
+  if (!entry?.heir || !entry?.share_bps) {
+    out.className = "merkle-out warn";
+    out.textContent = "Invalid Claim Kit JSON.";
+    return;
+  }
+  let node = await leafHash(entry.heir, Number(entry.share_bps));
+  const siblings = entry.siblings || [];
+  const sides = Number(entry.sides || 0);
+  for (let i = 0; i < siblings.length; i += 1) {
+    const sib = fromHex(siblings[i]);
+    const onRight = ((sides >> i) & 1) === 1;
+    node = onRight ? await parentHash(sib, node) : await parentHash(node, sib);
+  }
+  const computed = toHex(node);
+  const onChainRoot = (el("root")?.textContent || "").trim();
+  const matchesOnChain = onChainRoot.length === 64 && computed === onChainRoot;
+  out.className = matchesOnChain ? "merkle-out ok" : "merkle-out warn";
+  out.textContent = [
+    `Heir: ${entry.heir}`,
+    `Share: ${entry.share_bps} bps (${(Number(entry.share_bps) / 100).toFixed(2)}%)`,
+    `Computed Root: ${computed}`,
+    `On-Chain Root: ${onChainRoot || "(load a vault first)"}`,
+    `Proof Status: ${matchesOnChain ? "✓ VALID — MATCHES LIVE ON-CHAIN ROOT!" : "Computed cleanly (commit this root to match live vault)"}`,
+  ].join("\n");
+}
+
+/* ---------------- Watchdog & Gasless Relayer Panel ---------------- */
+async function loadRelayerAndWatchdog() {
+  try {
+    const [hRes, wRes] = await Promise.all([fetch("/api/health"), fetch("/api/watchdog")]);
+    if (!hRes.ok || !wRes.ok) throw new Error("Relayer offline");
+    const health = await hRes.json();
+    const wd = await wRes.json();
+
+    if (el("rel-status")) el("rel-status").textContent = health.ok ? `Online · L${health.latestLedger || "—"}` : "Offline";
+    if (el("rel-balance")) el("rel-balance").textContent = `${health.balanceXlm} XLM (${health.sponsor?.slice(0, 6)}…)`;
+    if (el("rel-count")) el("rel-count").textContent = `${health.sponsoredCount} gasless txs`;
+    if (el("rel-ext")) el("rel-ext").textContent = `${health.autoExtendedCount} auto-extends`;
+
+    const listEl = el("wd-list");
+    if (listEl) {
+      listEl.innerHTML = "";
+      for (const w of wd.watched || []) {
+        const div = document.createElement("div");
+        div.className = "wd-item";
+        div.innerHTML = `
+          <div class="wd-head">
+            <strong>${w.label || "Bell Vault"}</strong>
+            <span class="phase-badge phase-${w.phase}">${w.phase}</span>
+          </div>
+          <div class="wd-sub">${w.vaultId}</div>
+          <div class="wd-sub">${w.message || "Monitoring…"}</div>
+          <div class="wd-sub">Gov: ${w.threshold}-of-${w.guardianCount} · Passkey: ${w.passkeyEnabled ? "ON" : "OFF"} · Auto-TTL: ${w.autoExtend ? "ON" : "OFF"}</div>
+        `;
+        listEl.appendChild(div);
+      }
+      if (!(wd.watched || []).length) {
+        listEl.innerHTML = '<div class="wd-item"><div class="wd-sub">No vaults registered yet.</div></div>';
+      }
+    }
+
+    const alertsEl = el("wd-alerts");
+    if (alertsEl) {
+      alertsEl.innerHTML = "";
+      if (!(wd.alerts || []).length) {
+        alertsEl.innerHTML = `<li class="log-ok"><span>✓ Watchdog active (polls every ${wd.pollIntervalSec}s). All monitored vaults healthy — zero alerts triggered.</span></li>`;
+      } else {
+        for (const a of wd.alerts) {
+          const li = document.createElement("li");
+          li.className = a.severity?.includes("ALERT") || a.severity?.includes("CRITICAL") ? "log-err" : "log-info";
+          li.innerHTML = `<span>[${a.severity}] ${a.label}: ${a.message}</span><span>${new Date(a.ts).toLocaleTimeString()}</span>`;
+          alertsEl.appendChild(li);
+        }
+      }
+    }
+  } catch {
+    if (el("rel-status")) el("rel-status").textContent = "Local preview (Relayer runs on bell.astroteam.site)";
+  }
 }
 
 /* ---------------- Console Workspace Tabs ---------------- */
@@ -600,6 +719,63 @@ if ("IntersectionObserver" in window) {
 el("copy-hero-contract").addEventListener("click", () => copyText(el("contract").value.trim(), "Contract ID copied"));
 el("copy-root").addEventListener("click", () => copyText(el("root").textContent, "Root copied"));
 el("copy-merkle-root").addEventListener("click", () => copyText(lastComputedRoot, "Computed root copied"));
+el("download-claim-kits")?.addEventListener("click", () => {
+  if (!lastComputedRoot || !lastComputedMembers.length) { toast("Compute root first"); return; }
+  const kit = {
+    format: "bell-vault-claimkit-v1",
+    vaultId: el("contract").value.trim(),
+    root: lastComputedRoot,
+    createdAt: new Date().toISOString(),
+    heirs: lastComputedMembers.map((m) => ({ heir: m.heir, share_bps: m.shareBps, sides: m.sides, siblings: m.siblings })),
+  };
+  const blob = new Blob([JSON.stringify(kit, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `bell-claimkit-${lastComputedRoot.slice(0, 8)}.claimkit.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast("Claim Kits downloaded!");
+});
+const ckFile = el("ck-file");
+el("ck-load-btn")?.addEventListener("click", () => ckFile?.click());
+ckFile?.addEventListener("change", async () => {
+  const f = ckFile.files?.[0];
+  ckFile.value = "";
+  if (!f) return;
+  try { await verifyClaimKit(JSON.parse(await f.text())); }
+  catch (err) { el("ck-out").textContent = err.message || "Invalid JSON"; }
+});
+el("wd-refresh")?.addEventListener("click", () => loadRelayerAndWatchdog().then(() => toast("Watchdog refreshed")));
+el("wd-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const vaultId = (el("wd-vault").value.trim() || el("contract").value.trim());
+  const webhookUrl = el("wd-webhook").value.trim();
+  try {
+    const res = await fetch("/api/watchdog/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ vaultId, webhookUrl, autoExtend: true }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Register failed");
+    toast("Vault registered in Watchdog!");
+    await loadRelayerAndWatchdog();
+  } catch (err) { toast(err.message || "Watchdog error"); }
+});
+el("wd-extend-now")?.addEventListener("click", async () => {
+  const vaultId = el("contract").value.trim();
+  try {
+    const res = await fetch("/api/sponsor/extend", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ vaultId }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Extend failed");
+    toast(`TTL extended gaslessly (${data.hash.slice(0, 8)}…)`);
+    await loadRelayerAndWatchdog();
+  } catch (err) { toast(err.message || "Extend failed"); }
+});
 el("add-heir-row").addEventListener("click", () => addHeirRow("", 1000));
 el("compute-merkle").addEventListener("click", () => computeMerkle().catch((e) => { el("merkle-out").textContent = e.message; }));
 el("look").addEventListener("submit", (e) => { e.preventDefault(); const id = el("contract").value.trim(); renderContractMeta(id); read(id).catch((err) => { el("live-note").textContent = err.message || "Read failed."; }); });
@@ -609,8 +785,10 @@ addHeirRow("GC5J2IJJLLJJK3GBLB44EMKDDJ4GF3OVHKSFBT6626VUHDSTZZ2QSQ5R", 6000);
 addHeirRow("GCOEXJBLVA4ZDKP2AXISE2254IFFDCHWL3TRJBD2LYU54O7PP37YEXP6", 4000);
 computeMerkle().catch(() => {});
 renderTxGroups(CONFIG.labeledTxs ?? []);
+loadRelayerAndWatchdog();
 if (CONFIG.contractId) {
   el("contract").value = CONFIG.contractId;
+  if (el("wd-vault")) el("wd-vault").value = CONFIG.contractId;
   renderContractMeta(CONFIG.contractId);
   read(CONFIG.contractId).catch((err) => { el("live-note").textContent = err.message || "Read failed."; });
 }
@@ -618,9 +796,11 @@ if (CONFIG.contractId) {
 initStudio({
   onVaultReady: async (vaultId) => {
     el("contract").value = vaultId;
+    if (el("wd-vault")) el("wd-vault").value = vaultId;
     renderContractMeta(vaultId);
     await read(vaultId);
   },
   getComputedRoot: () => lastComputedRoot,
   toast,
+  refreshWatchdog: loadRelayerAndWatchdog,
 });

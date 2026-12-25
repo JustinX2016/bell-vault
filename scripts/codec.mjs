@@ -11,6 +11,11 @@ export const ACT_SET_GUARDIANS = 6;
 export const ACT_SET_PASSKEY = 7;
 export const ACT_APPROVE_PROP = 8;
 export const ACT_PASSKEY_CHECKIN = 9;
+export const ACT_ADD_ASSET = 10;
+export const ACT_SET_AGENT = 11;
+export const ACT_SET_YIELD_ADAPTER = 12;
+export const ACT_YIELD_DEPOSIT = 13;
+export const ACT_YIELD_WITHDRAW = 14;
 export const ASSET_USDC = 1;
 export const ASSET_XLM = 2;
 
@@ -118,6 +123,43 @@ export function pqMessage(networkPassphrase, vaultId, action, nonce, payload) {
 
 export function withdrawPayload(asset, amount, toStr) {
   return Buffer.concat([Buffer.from([asset]), i128be(amount), Buffer.from(toStr, "utf8")]);
+}
+
+export function guardiansPayload(keys, threshold, timelock) {
+  const head = Buffer.alloc(12);
+  head.writeUInt32BE(threshold, 0);
+  head.writeUInt32BE(timelock, 4);
+  head.writeUInt32BE(keys.length, 8);
+  return Buffer.concat([head, ...keys.map((k) => Buffer.from(k))]);
+}
+
+export function approvePayload(proposalId, proposalPayload) {
+  const idBuf = Buffer.alloc(8);
+  idBuf.writeBigUInt64BE(BigInt(proposalId), 0);
+  return Buffer.concat([idBuf, sha256(Buffer.from(proposalPayload))]);
+}
+
+export function agentPolicyPayload(agentStr, limit, windowLedgers, enabled, recipients = []) {
+  const ab = Buffer.from(agentStr, "utf8");
+  const aLen = Buffer.alloc(2);
+  aLen.writeUInt16BE(ab.length, 0);
+  const win = Buffer.alloc(4);
+  win.writeUInt32BE(windowLedgers, 0);
+  const en = Buffer.from([enabled ? 1 : 0]);
+  const rCount = Buffer.alloc(2);
+  rCount.writeUInt16BE(recipients.length, 0);
+  const rParts = [];
+  for (const r of recipients) {
+    const rb = Buffer.from(r, "utf8");
+    const rl = Buffer.alloc(2);
+    rl.writeUInt16BE(rb.length, 0);
+    rParts.push(rl, rb);
+  }
+  return Buffer.concat([aLen, ab, i128be(limit), win, en, rCount, ...rParts]);
+}
+
+export function yieldPayload(asset, amount) {
+  return Buffer.concat([Buffer.from([asset]), i128be(amount)]);
 }
 
 export function dripPay(share, elapsed, dripLedgers, already) {

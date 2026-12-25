@@ -1,0 +1,589 @@
+import http from "node:http";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import {
+  Account,
+  Address,
+  Contract,
+  Keypair,
+  Networks,
+  TransactionBuilder,
+  rpc,
+  scValToNative,
+  xdr,
+} from "@stellar/stellar-sdk";
+
+const PORT = Number(process.env.PORT || 8788);
+const BIND_HOST = process.env.BIND_HOST || "127.0.0.1";
+const RPC_URL = process.env.RPC_URL || "https://soroban-testnet.stellar.org";
+const HORIZON_URL = process.env.HORIZON_URL || "https://horizon-testnet.stellar.org";
+const NETWORK_PASSPHRASE = process.env.NETWORK_PASSPHRASE || Networks.TESTNET;
+const DATA_DIR = process.env.DATA_DIR || path.resolve("./data");
+const POLL_INTERVAL_MS = Number(process.env.POLL_INTERVAL_MS || 60_000);
+const AUTO_EXTEND_INTERVAL_MS = Number(process.env.AUTO_EXTEND_INTERVAL_MS || 12 * 3600_000);
+const FEE = "25000000";
+
+const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || "";
+const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || "";
+const DEFAULT_VAULT_ID = process.env.DEFAULT_VAULT_ID || "";
+const WEB_CONFIG_PATH = process.env.WEB_CONFIG_PATH || "/var/www/bell.astroteam.site/config.js";
+
+const PHASE_NAMES = ["Active", "Veto", "Claimable", "Streaming"];
+const CONTRACT_RE = /^C[A-Z2-7]{55}$/;
+const ADDRESS_RE = /^[GC][A-Z2-7]{55}$/;
+const HEX_RE = /^[0-9a-fA-F]+$/;
+
+const server = new rpc.Server(RPC_URL);
+const startedAt = Date.now();
+
+mkdirSync(DATA_DIR, { recursive: true });
+const KEY_FILE = path.join(DATA_DIR, "sponsor-key.json");
+const WATCHED_FILE = path.join(DATA_DIR, "watched.json");
+const ALERTS_FILE = path.join(DATA_DIR, "alerts.json");
+const STATS_FILE = path.join(DATA_DIR, "stats.json");
+
+let sponsorKp = null;
+let latestLedger = 0;
+let sponsorBalanceXlm = "0";
+let stats = { sponsoredCount: 0, autoExtendedCount: 0 };
+let watched = [];
+let alerts = [];
+
+// Simple per-IP sliding window rate limiter
+const rateBuckets = new Map();
+function allowRate(ip, bucket, maxHits, windowMs) {
+  const key = `${bucket}:${ip}`;
+  const now = Date.now();
+  const list = (rateBuckets.get(key) || []).filter((t) => now - t < windowMs);
+  if (list.length >= maxHits) {
+    rateBuckets.set(key, list);
+    return false;
+  }
+  list.push(now);
+  rateBuckets.set(key, list);
+  return true;
+}
+
+// Mutex queue so sponsor transactions never collide on sequence number
+let txChain = Promise.resolve();
+function withSponsorLock(fn) {
+  const next = txChain.then(fn, fn);
+  txChain = next.catch(() => {});
+  return next;
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function loadJson(file, fallback) {
+  try {
+    if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
+  } catch {}
+  return fallback;
+}
+
+function saveJson(file, value, mode) {
+  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, mode ? { mode } : undefined);
+}
+
+function detectDefaultVaultId() {
+  if (CONTRACT_RE.test(DEFAULT_VAULT_ID)) return DEFAULT_VAULT_ID;
+  try {
+    if (existsSync(WEB_CONFIG_PATH)) {
+      const text = readFileSync(WEB_CONFIG_PATH, "utf8");
+      const m = text.match(/"contractId"\s*:\s*"(C[A-Z2-7]{55})"/);
+      if (m) return m[1];
+    }
+  } catch {}
+  return "";
+}
+
+async function initSponsor() {
+  if (process.env.SPONSOR_SECRET) {
+    sponsorKp = Keypair.fromSecret(process.env.SPONSOR_SECRET);
+  } else if (existsSync(KEY_FILE)) {
+    const saved = loadJson(KEY_FILE, null);
+    if (saved?.secret) sponsorKp = Keypair.fromSecret(saved.secret);
+  }
+  if (!sponsorKp) {
+    sponsorKp = Keypair.random();
+    saveJson(
+      KEY_FILE,
+      { publicKey: sponsorKp.publicKey(), secret: sponsorKp.secret(), createdAt: new Date().toISOString() },
+      0o600,
+    );
+    console.log(`[relayer] created sponsor account ${sponsorKp.publicKey()}`);
+  }
+  await ensureSponsorFunded();
+}
+
+async function refreshSponsorBalance() {
+  try {
+    const res = await fetch(`${HORIZON_URL}/accounts/${encodeURIComponent(sponsorKp.publicKey())}`);
+    if (res.ok) {
+      const data = await res.json();
+      const native = (data.balances || []).find((b) => b.asset_type === "native");
+      sponsorBalanceXlm = native ? Number(native.balance).toFixed(2) : "0.00";
+      return Number(sponsorBalanceXlm);
+    }
+  } catch {}
+  return 0;
+}
+
+async function ensureSponsorFunded() {
+  const bal = await refreshSponsorBalance();
+  if (bal >= 50) return;
+  console.log(`[relayer] funding sponsor ${sponsorKp.publicKey()} via Friendbot (balance=${bal})`);
+  try {
+    const res = await fetch(`https://friendbot.stellar.org?addr=${encodeURIComponent(sponsorKp.publicKey())}`);
+    if (res.ok) {
+      await sleep(2500);
+      await refreshSponsorBalance();
+      console.log(`[relayer] sponsor funded: ${sponsorBalanceXlm} XLM`);
+    }
+  } catch (err) {
+    console.error("[relayer] friendbot failed:", err.message);
+  }
+}
+
+function scBytes(hexStr, maxBytes) {
+  if (typeof hexStr !== "string" || hexStr.length % 2 !== 0 || !HEX_RE.test(hexStr)) {
+    throw new Error("Invalid hex payload");
+  }
+  const buf = Buffer.from(hexStr, "hex");
+  if (buf.length > maxBytes) throw new Error(`Payload exceeds ${maxBytes} bytes`);
+  return xdr.ScVal.scvBytes(buf);
+}
+
+async function readVaultStatus(vaultId) {
+  const dummy = new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0");
+  const tx = new TransactionBuilder(dummy, {
+    fee: "100000",
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(new Contract(vaultId).call("status"))
+    .setTimeout(30)
+    .build();
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) {
+    throw new Error(sim.error || "Contract does not implement Bell Vault status()");
+  }
+  const raw = scValToNative(sim.result.retval);
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    out[k] = typeof v === "bigint" ? v.toString() : v instanceof Uint8Array ? Buffer.from(v).toString("hex") : v;
+  }
+  return out;
+}
+
+async function submitSponsored(vaultId, fnName, args) {
+  return withSponsorLock(async () => {
+    await ensureSponsorFunded();
+    const account = await server.getAccount(sponsorKp.publicKey());
+    const tx = new TransactionBuilder(account, {
+      fee: FEE,
+      networkPassphrase: NETWORK_PASSPHRASE,
+    })
+      .addOperation(new Contract(vaultId).call(fnName, ...args))
+      .setTimeout(120)
+      .build();
+
+    // Always simulate before spending sponsor gas
+    const sim = await server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) {
+      const msg = typeof sim.error === "string" ? sim.error : JSON.stringify(sim.error);
+      const err = new Error(`On-chain simulation reverted: ${msg}`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const prepared = rpc.assembleTransaction(tx, sim).build();
+    prepared.sign(sponsorKp);
+
+    let sent = await server.sendTransaction(prepared);
+    for (let i = 0; i < 4 && sent.status === "TRY_AGAIN_LATER"; i += 1) {
+      await sleep(1200);
+      sent = await server.sendTransaction(prepared);
+    }
+    if (sent.status === "ERROR" || sent.status === "DUPLICATE") {
+      throw new Error(`RPC send error: ${sent.status}`);
+    }
+
+    for (let i = 0; i < 35; i += 1) {
+      await sleep(1500);
+      const got = await server.getTransaction(sent.hash);
+      if (got.status === "SUCCESS") {
+        stats.sponsoredCount += 1;
+        saveJson(STATS_FILE, stats);
+        refreshSponsorBalance().catch(() => {});
+        return { hash: sent.hash, ledger: got.ledger || latestLedger, sponsor: sponsorKp.publicKey() };
+      }
+      if (got.status === "FAILED") {
+        throw new Error(`Transaction failed on-chain (${sent.hash})`);
+      }
+    }
+    throw new Error(`Confirmation timeout (${sent.hash})`);
+  });
+}
+
+function isSafeWebhookUrl(raw) {
+  if (!raw) return false;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:") return false;
+    const h = u.hostname.toLowerCase();
+    if (
+      h === "localhost" ||
+      h.endsWith(".local") ||
+      h.startsWith("127.") ||
+      h.startsWith("10.") ||
+      h.startsWith("192.168.") ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+      h === "169.254.169.254" ||
+      h === "::1"
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function emitAlert(entry, severity, message) {
+  const alert = {
+    ts: new Date().toISOString(),
+    vaultId: entry.vaultId,
+    label: entry.label || "Bell Vault",
+    severity,
+    phase: PHASE_NAMES[Number(entry.lastPhase)] || "Unknown",
+    message,
+  };
+  alerts.unshift(alert);
+  if (alerts.length > 50) alerts = alerts.slice(0, 50);
+  saveJson(ALERTS_FILE, alerts);
+
+  if (TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID) {
+    fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        chat_id: TELEGRAM_CHAT_ID,
+        text: `[Bell Vault Watchdog · ${severity}]\n${entry.label || entry.vaultId}\n${message}`,
+      }),
+      signal: AbortSignal.timeout(5000),
+    }).catch(() => {});
+  }
+
+  if (entry.webhookUrl && isSafeWebhookUrl(entry.webhookUrl)) {
+    fetch(entry.webhookUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", "user-agent": "BellVault-Watchdog/1.0" },
+      body: JSON.stringify(alert),
+      signal: AbortSignal.timeout(5000),
+    }).catch(() => {});
+  }
+}
+
+async function pollVaultEntry(entry) {
+  try {
+    const st = await readVaultStatus(entry.vaultId);
+    const phase = Number(st.phase);
+    const ledger = Number(st.ledger);
+    const lastCheckin = Number(st.last_checkin);
+    const period = Number(st.period);
+    const veto = Number(st.veto_ledgers);
+    latestLedger = Math.max(latestLedger, ledger);
+
+    const activeEnd = lastCheckin + period;
+    const vetoEnd = activeEnd + veto;
+    const ledgersUntilVeto = Math.max(0, activeEnd - ledger);
+    const ledgersUntilClaim = Math.max(0, vetoEnd - ledger);
+
+    let severity = "OK";
+    let statusMsg = `Active (${ledgersUntilVeto} ledgers left in check-in window)`;
+    if (phase === 0 && ledgersUntilVeto <= Math.max(3, Math.floor(period * 0.25))) {
+      severity = "WARN_SOON";
+      statusMsg = `Check-in due soon: ${ledgersUntilVeto} ledgers (~${ledgersUntilVeto * 5}s) before Veto.`;
+    } else if (phase === 1) {
+      severity = "ALERT_VETO";
+      statusMsg = `VAULT IN VETO! ${ledgersUntilClaim} ledgers until Claimable — owner check-in required immediately.`;
+    } else if (phase === 2) {
+      severity = "CRITICAL_CLAIMABLE";
+      statusMsg = "Vault is Claimable — heirs can submit Merkle proofs and unwind yield.";
+    } else if (phase === 3) {
+      severity = "INFO_STREAMING";
+      statusMsg = `Streaming inheritance active (claimed ${st.claimed_bps} bps, gen ${st.generation}).`;
+    }
+
+    const prevSeverity = entry.lastSeverity;
+    const prevPhase = entry.lastPhase;
+    entry.lastPhase = phase;
+    entry.lastLedger = ledger;
+    entry.lastSeverity = severity;
+    entry.lastMessage = statusMsg;
+    entry.ledgersUntilVeto = ledgersUntilVeto;
+    entry.ledgersUntilClaim = ledgersUntilClaim;
+    entry.lastPolledAt = new Date().toISOString();
+    entry.threshold = Number(st.threshold || 1);
+    entry.guardianCount = Number(st.guardian_count || 1);
+    entry.passkeyEnabled = Boolean(st.passkey_enabled);
+    entry.balance = st.balance;
+    entry.balanceXlm = st.balance_xlm;
+
+    if (prevPhase !== undefined && (prevPhase !== phase || (prevSeverity !== severity && severity !== "OK"))) {
+      await emitAlert(entry, severity, statusMsg);
+    }
+
+    // Auto-TTL keeper: extend instance TTL periodically so vault never archives
+    const lastExt = entry.lastExtendedAt ? Date.parse(entry.lastExtendedAt) : 0;
+    if (entry.autoExtend !== false && Date.now() - lastExt > AUTO_EXTEND_INTERVAL_MS) {
+      try {
+        const res = await submitSponsored(entry.vaultId, "extend", []);
+        entry.lastExtendedAt = new Date().toISOString();
+        entry.lastExtendTx = res.hash;
+        stats.autoExtendedCount += 1;
+        saveJson(STATS_FILE, stats);
+      } catch (extErr) {
+        console.warn(`[watchdog] auto-extend skipped for ${entry.vaultId}: ${extErr.message}`);
+      }
+    }
+  } catch (err) {
+    entry.lastSeverity = "ERROR";
+    entry.lastMessage = err.message;
+    entry.lastPolledAt = new Date().toISOString();
+  }
+}
+
+async function runWatchdogSweep() {
+  try {
+    const latest = await server.getLatestLedger();
+    latestLedger = latest.sequence;
+  } catch {}
+  for (const entry of watched) {
+    await pollVaultEntry(entry);
+  }
+  saveJson(WATCHED_FILE, watched);
+}
+
+function sendJson(res, status, body) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  });
+  res.end(payload);
+}
+
+async function readBody(req, maxBytes = 16_384) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > maxBytes) {
+        req.destroy();
+        reject(Object.assign(new Error("Request body too large"), { statusCode: 413 }));
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      try {
+        const raw = Buffer.concat(chunks).toString("utf8");
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(Object.assign(new Error("Invalid JSON body"), { statusCode: 400 }));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function clientIp(req) {
+  const xf = req.headers["x-forwarded-for"];
+  if (typeof xf === "string" && xf.length > 0) return xf.split(",")[0].trim();
+  return req.socket.remoteAddress || "unknown";
+}
+
+const httpServer = http.createServer(async (req, res) => {
+  const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+  const ip = clientIp(req);
+
+  try {
+    if (req.method === "GET" && (url.pathname === "/api/health" || url.pathname === "/health")) {
+      return sendJson(res, 200, {
+        ok: true,
+        service: "bell-vault-relayer",
+        version: "1.0.0",
+        network: "testnet",
+        sponsor: sponsorKp?.publicKey() || null,
+        balanceXlm: sponsorBalanceXlm,
+        sponsoredCount: stats.sponsoredCount,
+        autoExtendedCount: stats.autoExtendedCount,
+        watchedCount: watched.length,
+        latestLedger,
+        telegramConfigured: Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID),
+        uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
+      });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/sponsor/check-in-webauthn") {
+      if (!allowRate(ip, "sponsor", 30, 5 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: "Rate limit exceeded. Try again shortly." });
+      }
+      const body = await readBody(req);
+      if (!CONTRACT_RE.test(body.vaultId || "")) {
+        return sendJson(res, 400, { ok: false, error: "Invalid Bell Vault contract ID" });
+      }
+      const authData = scBytes(body.authDataHex, 256);
+      const clientData = scBytes(body.clientDataJsonHex, 1024);
+      const sig = scBytes(body.sigHex, 64);
+      if (Buffer.from(body.sigHex, "hex").length !== 64) {
+        return sendJson(res, 400, { ok: false, error: "Signature must be 64 bytes (low-S r||s)" });
+      }
+      const result = await submitSponsored(body.vaultId, "check_in_webauthn", [authData, clientData, sig]);
+      return sendJson(res, 200, { ok: true, mode: "webauthn-gasless", ...result });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/sponsor/check-in-passkey") {
+      if (!allowRate(ip, "sponsor", 30, 5 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: "Rate limit exceeded. Try again shortly." });
+      }
+      const body = await readBody(req);
+      if (!CONTRACT_RE.test(body.vaultId || "")) {
+        return sendJson(res, 400, { ok: false, error: "Invalid Bell Vault contract ID" });
+      }
+      const sig = scBytes(body.sigHex, 64);
+      if (Buffer.from(body.sigHex, "hex").length !== 64) {
+        return sendJson(res, 400, { ok: false, error: "Signature must be 64 bytes (low-S r||s)" });
+      }
+      const result = await submitSponsored(body.vaultId, "check_in_passkey", [sig]);
+      return sendJson(res, 200, { ok: true, mode: "passkey-gasless", ...result });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/sponsor/extend") {
+      if (!allowRate(ip, "sponsor", 30, 5 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: "Rate limit exceeded." });
+      }
+      const body = await readBody(req);
+      if (!CONTRACT_RE.test(body.vaultId || "")) {
+        return sendJson(res, 400, { ok: false, error: "Invalid Bell Vault contract ID" });
+      }
+      let result;
+      if (body.heir) {
+        if (!ADDRESS_RE.test(body.heir)) {
+          return sendJson(res, 400, { ok: false, error: "Invalid heir Stellar address" });
+        }
+        result = await submitSponsored(body.vaultId, "extend_heir", [Address.fromString(body.heir).toScVal()]);
+      } else {
+        result = await submitSponsored(body.vaultId, "extend", []);
+      }
+      return sendJson(res, 200, { ok: true, mode: body.heir ? "extend-heir-gasless" : "extend-gasless", ...result });
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/watchdog") {
+      return sendJson(res, 200, {
+        ok: true,
+        pollIntervalSec: Math.round(POLL_INTERVAL_MS / 1000),
+        latestLedger,
+        watched: watched.map((w) => ({
+          vaultId: w.vaultId,
+          label: w.label,
+          phase: PHASE_NAMES[Number(w.lastPhase)] || "Unknown",
+          severity: w.lastSeverity || "PENDING",
+          message: w.lastMessage || "",
+          ledgersUntilVeto: w.ledgersUntilVeto ?? null,
+          ledgersUntilClaim: w.ledgersUntilClaim ?? null,
+          threshold: w.threshold ?? 1,
+          guardianCount: w.guardianCount ?? 1,
+          passkeyEnabled: Boolean(w.passkeyEnabled),
+          autoExtend: w.autoExtend !== false,
+          lastExtendedAt: w.lastExtendedAt || null,
+          lastExtendTx: w.lastExtendTx || null,
+          lastPolledAt: w.lastPolledAt || null,
+          hasWebhook: Boolean(w.webhookUrl),
+        })),
+        alerts: alerts.slice(0, 20),
+      });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/watchdog/register") {
+      if (!allowRate(ip, "watchdog", 20, 5 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: "Rate limit exceeded." });
+      }
+      const body = await readBody(req);
+      const vaultId = (body.vaultId || "").trim();
+      if (!CONTRACT_RE.test(vaultId)) {
+        return sendJson(res, 400, { ok: false, error: "Invalid Bell Vault contract ID" });
+      }
+      const webhookUrl = (body.webhookUrl || "").trim();
+      if (webhookUrl && !isSafeWebhookUrl(webhookUrl)) {
+        return sendJson(res, 400, { ok: false, error: "Webhook must be a public HTTPS URL" });
+      }
+      if (watched.length >= 25 && !watched.some((w) => w.vaultId === vaultId)) {
+        return sendJson(res, 400, { ok: false, error: "Watchdog capacity reached (25 vaults max on testnet)" });
+      }
+      // Verify it's a live Bell Vault before registering
+      await readVaultStatus(vaultId);
+
+      let entry = watched.find((w) => w.vaultId === vaultId);
+      const label = String(body.label || `Vault ${vaultId.slice(0, 6)}…${vaultId.slice(-4)}`).slice(0, 48);
+      if (!entry) {
+        entry = {
+          vaultId,
+          label,
+          webhookUrl: webhookUrl || "",
+          autoExtend: body.autoExtend !== false,
+          addedAt: new Date().toISOString(),
+        };
+        watched.push(entry);
+      } else {
+        entry.label = label;
+        if (webhookUrl) entry.webhookUrl = webhookUrl;
+        entry.autoExtend = body.autoExtend !== false;
+      }
+      await pollVaultEntry(entry);
+      saveJson(WATCHED_FILE, watched);
+      return sendJson(res, 200, { ok: true, vaultId, phase: PHASE_NAMES[entry.lastPhase], severity: entry.lastSeverity });
+    }
+
+    return sendJson(res, 404, { ok: false, error: "Not found" });
+  } catch (err) {
+    const status = err?.statusCode || 500;
+    return sendJson(res, status, { ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+async function boot() {
+  stats = loadJson(STATS_FILE, stats);
+  watched = loadJson(WATCHED_FILE, []);
+  alerts = loadJson(ALERTS_FILE, []);
+
+  const defaultId = detectDefaultVaultId();
+  if (defaultId && !watched.some((w) => w.vaultId === defaultId)) {
+    watched.unshift({
+      vaultId: defaultId,
+      label: "Bell Vault v1.0.0 Reference",
+      webhookUrl: "",
+      autoExtend: true,
+      addedAt: new Date().toISOString(),
+    });
+  }
+
+  await initSponsor();
+  httpServer.listen(PORT, BIND_HOST, () => {
+    console.log(`[bell-relayer] listening on http://${BIND_HOST}:${PORT} | sponsor=${sponsorKp.publicKey()}`);
+  });
+  runWatchdogSweep().catch((e) => console.error("[watchdog]", e.message));
+  setInterval(() => {
+    runWatchdogSweep().catch((e) => console.error("[watchdog]", e.message));
+  }, POLL_INTERVAL_MS);
+}
+
+boot().catch((err) => {
+  console.error("[bell-relayer] fatal boot error:", err);
+  process.exit(1);
+});

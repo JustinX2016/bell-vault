@@ -1,0 +1,13 @@
+{
+  "name": "bell-vault-relayer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Gasless Passkey Fee-Sponsor Relayer & Dead-Man's-Switch Watchdog / Auto-TTL Keeper for Bell Vault on Stellar Protocol 30",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.5.0"
+  }
+}

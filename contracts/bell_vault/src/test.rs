@@ -821,3 +821,303 @@ fn passkey_webauthn_check_in_and_challenge_binding() {
         .try_check_in_webauthn(&auth_data, &client_data_json, &sig_n)
         .is_err());
 }
+
+// ---------- v1.0.0: Multi-Asset SEP-41, AI Agent Policy, Yield Hook & CAP-46 Smart Account ----------
+
+#[contract]
+struct MockYieldPool;
+
+#[contractimpl]
+impl MockYieldPool {
+    pub fn withdraw(env: Env, to: Address, token_addr: Address, amount: i128) {
+        token::TokenClient::new(&env, &token_addr).transfer(
+            &env.current_contract_address(),
+            &to,
+            &amount,
+        );
+    }
+}
+
+#[test]
+fn multi_asset_sep41_add_deposit_and_three_token_drip() {
+    let env = Env::default();
+    let world = world(&env, 10_0000000);
+    let rwa_sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
+    let rwa_addr = rwa_sac.address();
+    let heir = Address::generate(&env);
+
+    // Add 3rd asset (asset index 3, e.g., EURC / tokenized RWA) with ML-DSA-44.
+    let add_payload = strkey(&rwa_addr);
+    let add_sig = sign(&env, &world.id, &world.keys.secret, ACT_ADD_ASSET, 0, &add_payload);
+    world.client.add_asset(&rwa_addr, &add_sig);
+    assert_eq!(world.client.assets().len(), 3);
+    assert_eq!(world.client.status().extra_asset_count, 1);
+
+    // Duplicate asset must fail.
+    let dup_sig = sign(&env, &world.id, &world.keys.secret, ACT_ADD_ASSET, 1, &add_payload);
+    assert!(world.client.try_add_asset(&rwa_addr, &dup_sig).is_err());
+
+    // Mint & deposit all 3 assets into the vault.
+    token::StellarAssetClient::new(&env, &world.usdc).mint(&world.owner, &100_0000000);
+    token::StellarAssetClient::new(&env, &world.xlm).mint(&world.owner, &50_0000000);
+    token::StellarAssetClient::new(&env, &rwa_addr).mint(&world.owner, &200_0000000);
+    world.client.deposit(&world.owner, &ASSET_USDC, &100_0000000);
+    world.client.deposit(&world.owner, &ASSET_XLM, &50_0000000);
+    world.client.deposit(&world.owner, &3, &200_0000000);
+
+    // Commit single-heir Merkle root (50% = 5000 bps).
+    let leaf = leaf_hash(&strkey(&heir), 5000);
+    let root_sig = sign(&env, &world.id, &world.keys.secret, ACT_SET_ROOT, 1, &leaf);
+    world
+        .client
+        .set_heir_root(&BytesN::from_array(&env, &leaf), &root_sig);
+
+    // Advance past check-in + veto -> Claimable, then claim.
+    set_seq(&env, 100 + PERIOD + VETO);
+    world.client.claim(&heir, &5000, &Vec::new(&env), &0);
+    let extras = world.client.heir_extra(&heir);
+    assert_eq!(extras.len(), 1);
+    assert_eq!(extras.get(0).unwrap().share, 100_0000000);
+
+    // Halfway drip pays 50% of heir share across ALL 3 assets; full window pays 100%.
+    set_seq(&env, 100 + PERIOD + VETO + DRIP / 2);
+    world.client.withdraw_drip(&heir);
+    assert_eq!(token::TokenClient::new(&env, &rwa_addr).balance(&heir), 50_0000000);
+
+    set_seq(&env, 100 + PERIOD + VETO + DRIP);
+    world.client.withdraw_drip(&heir);
+    assert_eq!(token::TokenClient::new(&env, &world.usdc).balance(&heir), 50_0000000);
+    assert_eq!(token::TokenClient::new(&env, &world.xlm).balance(&heir), 25_0000000);
+    assert_eq!(token::TokenClient::new(&env, &rwa_addr).balance(&heir), 100_0000000);
+}
+
+#[test]
+fn ai_agent_policy_enforces_merchant_whitelist_budget_and_kill_switch() {
+    let env = Env::default();
+    let world = world(&env, 50_0000000);
+    let agent = Address::generate(&env);
+    let merchant_ok = Address::generate(&env);
+    let merchant_bad = Address::generate(&env);
+
+    token::StellarAssetClient::new(&env, &world.usdc).mint(&world.owner, &100_0000000);
+    world.client.deposit(&world.owner, &ASSET_USDC, &100_0000000);
+
+    let mut wl = Vec::new(&env);
+    wl.push_back(merchant_ok.clone());
+    let payload = env.as_contract(&world.id, || {
+        bytes_to_vec(&agent_policy_payload(
+            &env,
+            &agent,
+            5_0000000,
+            10,
+            true,
+            &wl,
+        ))
+    });
+    let sig = sign(&env, &world.id, &world.keys.secret, ACT_SET_AGENT, 0, &payload);
+    world
+        .client
+        .set_agent_policy(&agent, &5_0000000, &10, &wl, &true, &sig);
+
+    // Approved merchant within budget succeeds.
+    world
+        .client
+        .agent_pay(&agent, &merchant_ok, &ASSET_USDC, &3_0000000);
+    assert_eq!(
+        token::TokenClient::new(&env, &world.usdc).balance(&merchant_ok),
+        3_0000000
+    );
+
+    // Unapproved merchant MUST revert.
+    assert!(world
+        .client
+        .try_agent_pay(&agent, &merchant_bad, &ASSET_USDC, &1_0000000)
+        .is_err());
+
+    // Exceeding fixed-window budget MUST revert.
+    assert!(world
+        .client
+        .try_agent_pay(&agent, &merchant_ok, &ASSET_USDC, &3_0000000)
+        .is_err());
+
+    // Next budget window reopens agent's budget.
+    set_seq(&env, 110);
+    world
+        .client
+        .agent_pay(&agent, &merchant_ok, &ASSET_USDC, &4_0000000);
+    assert_eq!(
+        token::TokenClient::new(&env, &world.usdc).balance(&merchant_ok),
+        7_0000000
+    );
+
+    // Daily owner hits instant kill-switch -> further agent payments revert.
+    world.client.revoke_agent(&agent);
+    assert!(!world.client.get_agent_policy(&agent).unwrap().enabled);
+    assert!(world
+        .client
+        .try_agent_pay(&agent, &merchant_ok, &ASSET_USDC, &1_0000000)
+        .is_err());
+}
+
+#[test]
+fn yield_adapter_deploy_and_permissionless_claimable_unwind() {
+    let env = Env::default();
+    let world = world(&env, 10_0000000);
+    let pool_id = env.register(MockYieldPool, ());
+
+    token::StellarAssetClient::new(&env, &world.usdc).mint(&world.owner, &100_0000000);
+    world.client.deposit(&world.owner, &ASSET_USDC, &100_0000000);
+
+    // Set yield adapter + deploy 60 USDC into pool via ML-DSA-44.
+    let set_sig = sign(
+        &env,
+        &world.id,
+        &world.keys.secret,
+        ACT_SET_YIELD_ADAPTER,
+        0,
+        &strkey(&pool_id),
+    );
+    world.client.set_yield_adapter(&pool_id, &set_sig);
+    assert!(world.client.status().yield_adapter_set);
+
+    let dep_payload = bytes_to_vec(&yield_payload(&env, ASSET_USDC, 60_0000000));
+    let dep_sig = sign(&env, &world.id, &world.keys.secret, ACT_YIELD_DEPOSIT, 1, &dep_payload);
+    world.client.yield_deposit(&ASSET_USDC, &60_0000000, &dep_sig);
+    assert_eq!(world.client.status().yield_deployed, 60_0000000);
+    assert_eq!(token::TokenClient::new(&env, &world.usdc).balance(&pool_id), 60_0000000);
+
+    // Simulate +5 USDC yield accrued in pool.
+    token::StellarAssetClient::new(&env, &world.usdc).mint(&pool_id, &5_0000000);
+
+    // Advance into Claimable phase: anyone can permissionlessly unwind principal + yield back to vault!
+    set_seq(&env, 100 + PERIOD + VETO);
+    world.client.yield_recall(&ASSET_USDC, &65_0000000);
+    assert_eq!(world.client.status().yield_deployed, 0);
+    assert_eq!(world.client.status().balance, 105_0000000);
+}
+
+#[test]
+fn cap46_smart_account_check_auth_mldsa_passkey_and_guards() {
+    use p256::ecdsa::{signature::hazmat::PrehashSigner, Signature, SigningKey};
+    use soroban_sdk::auth::{Context, ContractContext};
+    use soroban_sdk::{vec, IntoVal, Symbol};
+
+    let env = Env::default();
+    let world = world(&env, 10_0000000);
+    let external_dapp = Address::generate(&env);
+
+    // Register a P-256 passkey on the vault.
+    let sk = SigningKey::from_bytes((&[55u8; 32]).into()).unwrap();
+    let pk_arr: [u8; 65] = sk
+        .verifying_key()
+        .to_encoded_point(false)
+        .as_bytes()
+        .try_into()
+        .unwrap();
+    let set_sig = sign(&env, &world.id, &world.keys.secret, ACT_SET_PASSKEY, 0, &pk_arr);
+    world
+        .client
+        .set_passkey(&BytesN::from_array(&env, &pk_arr), &set_sig);
+
+    let payload = BytesN::from_array(&env, &[0xAB; 32]);
+    let ext_contexts = vec![
+        &env,
+        Context::Contract(ContractContext {
+            contract: external_dapp.clone(),
+            fn_name: Symbol::new(&env, "swap"),
+            args: vec![&env, 100_i128.into_val(&env)],
+        }),
+    ];
+
+    // 1) ML-DSA-44 Smart Account auth succeeds on external dApp while Active.
+    let pq_sig = BytesN::from_array(
+        &env,
+        &world
+            .keys
+            .secret
+            .try_sign(&payload.to_array(), CONTEXT)
+            .unwrap(),
+    );
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AuthError>(
+            &world.id,
+            &payload,
+            VaultAuthSig::Mldsa(0, pq_sig.clone()).into_val(&env),
+            &ext_contexts,
+        ),
+        Ok(())
+    );
+
+    // 2) PasskeyRaw Smart Account auth succeeds on external dApp while Active.
+    let raw_p256: Signature = sk.sign_prehash(&payload.to_array()).unwrap();
+    let norm_p256 = raw_p256.normalize_s().unwrap_or(raw_p256);
+    let p256_bytes: [u8; 64] = norm_p256.to_bytes().into();
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AuthError>(
+            &world.id,
+            &payload,
+            VaultAuthSig::PasskeyRaw(BytesN::from_array(&env, &p256_bytes)).into_val(&env),
+            &ext_contexts,
+        ),
+        Ok(())
+    );
+
+    // 3) Full W3C WebAuthn Smart Account auth succeeds on external dApp while Active.
+    let b64 = super::base64url_32(&payload.to_array());
+    let b64_str = core::str::from_utf8(&b64).unwrap();
+    let cdj_str = std::format!(
+        "{{\"type\":\"webauthn.get\",\"challenge\":\"{b64_str}\",\"origin\":\"https://bell.astroteam.site\"}}"
+    );
+    let mut auth_arr = [0u8; 37];
+    auth_arr[32] = 0x05;
+    let auth_data = Bytes::from_slice(&env, &auth_arr);
+    let cdj = Bytes::from_slice(&env, cdj_str.as_bytes());
+    let ch = env.crypto().sha256(&cdj).to_array();
+    let mut wa_msg = std::vec::Vec::from(auth_arr);
+    wa_msg.extend_from_slice(&ch);
+    let wa_digest = env.crypto().sha256(&Bytes::from_slice(&env, &wa_msg)).to_array();
+    let wa_raw: Signature = sk.sign_prehash(&wa_digest).unwrap();
+    let wa_norm = wa_raw.normalize_s().unwrap_or(wa_raw);
+    let wa_sig: [u8; 64] = wa_norm.to_bytes().into();
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AuthError>(
+            &world.id,
+            &payload,
+            VaultAuthSig::PasskeyWebAuthn(auth_data, cdj, BytesN::from_array(&env, &wa_sig))
+                .into_val(&env),
+            &ext_contexts,
+        ),
+        Ok(())
+    );
+
+    // 4) Self-reentrant call to BellVault itself is strictly forbidden through __check_auth.
+    let self_contexts = vec![
+        &env,
+        Context::Contract(ContractContext {
+            contract: world.id.clone(),
+            fn_name: Symbol::new(&env, "withdraw"),
+            args: vec![&env],
+        }),
+    ];
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AuthError>(
+            &world.id,
+            &payload,
+            VaultAuthSig::Mldsa(0, pq_sig.clone()).into_val(&env),
+            &self_contexts,
+        ),
+        Err(Ok(AuthError::SelfCallForbidden))
+    );
+
+    // 5) Once vault enters Veto phase, __check_auth blocks all external dApp calls!
+    set_seq(&env, 100 + PERIOD + 1);
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AuthError>(
+            &world.id,
+            &payload,
+            VaultAuthSig::Mldsa(0, pq_sig).into_val(&env),
+            &ext_contexts,
+        ),
+        Err(Ok(AuthError::VaultNotActive))
+    );
+}

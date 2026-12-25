@@ -19,18 +19,23 @@
 #![cfg_attr(not(test), no_std)]
 
 use bell_math::{
-    budget_epoch, next_budget_ledger, phase, ACT_ABORT, ACT_APPROVE_PROP, ACT_PASSKEY_CHECKIN,
-    ACT_ROTATE_DAILY, ACT_ROTATE_MLDSA, ACT_SET_GUARDIANS, ACT_SET_PASSKEY, ACT_SET_ROOT,
-    ACT_WITHDRAW, ASSET_USDC, ASSET_XLM, BPS_DENOM, CONTEXT, DAY_LEDGERS, PHASE_ACTIVE,
+    budget_epoch, next_budget_ledger, phase, ACT_ABORT, ACT_ADD_ASSET, ACT_APPROVE_PROP,
+    ACT_PASSKEY_CHECKIN, ACT_ROTATE_DAILY, ACT_ROTATE_MLDSA, ACT_SET_AGENT, ACT_SET_GUARDIANS,
+    ACT_SET_PASSKEY, ACT_SET_ROOT, ACT_SET_YIELD_ADAPTER, ACT_WITHDRAW, ACT_YIELD_DEPOSIT,
+    ACT_YIELD_WITHDRAW, ASSET_USDC, ASSET_XLM, BPS_DENOM, CONTEXT, DAY_LEDGERS, PHASE_ACTIVE,
     PHASE_CLAIMABLE, PHASE_STREAMING, PHASE_VETO,
 };
 use soroban_sdk::{
-    contract, contractevent, contractimpl, contracttype, token, Address, Bytes, BytesN, Env,
-    String, Vec,
+    auth::{Context, CustomAccountInterface},
+    contract, contracterror, contractevent, contractimpl, contracttype,
+    crypto::Hash,
+    token, vec, Address, Bytes, BytesN, Env, IntoVal, String, Symbol, Vec,
 };
 
 const MAX_PROOF: u32 = 8;
 const MAX_GUARDIANS: u32 = 5;
+const MAX_EXTRA_ASSETS: u32 = 4;
+const MAX_AGENT_MERCHANTS: u32 = 8;
 
 /// Extend instance and persistent entries when fewer than 30 days remain.
 pub const TTL_THRESHOLD: u32 = 30 * DAY_LEDGERS;
@@ -70,8 +75,55 @@ enum DataKey {
     ClaimGen,
     Usdc,
     Xlm,
+    ExtraAssets,
+    ExtraSnapshots,
     Generation,
     Heir(Address),
+    HeirExtra(Address),
+    Agent(Address),
+    YieldAdapter,
+    YieldDeployed,
+}
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[repr(u32)]
+pub enum AuthError {
+    NotInitialized = 1,
+    VaultNotActive = 2,
+    SelfCallForbidden = 3,
+    UnsupportedContext = 4,
+    MultisigRequired = 5,
+    PasskeyNotSet = 6,
+    InvalidWebAuthn = 7,
+    InvalidKeyIndex = 8,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum VaultAuthSig {
+    Mldsa(u32, BytesN<2420>),
+    PasskeyRaw(BytesN<64>),
+    PasskeyWebAuthn(Bytes, Bytes, BytesN<64>),
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExtraDrip {
+    pub share: i128,
+    pub paid: i128,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AgentPolicy {
+    pub limit: i128,
+    pub window_ledgers: u32,
+    pub start_ledger: u32,
+    pub spent: i128,
+    pub spent_epoch: u32,
+    pub allowed_recipients: Vec<Address>,
+    pub enabled: bool,
 }
 
 #[contracttype]
@@ -127,6 +179,10 @@ pub struct Status {
     pub next_proposal_id: u64,
     pub passkey_enabled: bool,
     pub passkey_nonce: u64,
+    pub extra_asset_count: u32,
+    pub yield_adapter_set: bool,
+    pub yield_deployed: i128,
+    pub smart_account: bool,
 }
 
 #[contractevent(topics = ["deposited"], data_format = "vec")]
@@ -226,6 +282,40 @@ struct PasskeySet {
     enabled: u32,
 }
 
+#[contractevent(topics = ["asset_added"], data_format = "vec")]
+#[derive(Clone)]
+struct AssetAdded {
+    asset_index: u32,
+    token: Address,
+}
+
+#[contractevent(topics = ["agent_set"], data_format = "vec")]
+#[derive(Clone)]
+struct AgentSet {
+    agent: Address,
+    limit: i128,
+    window_ledgers: u32,
+    enabled: u32,
+}
+
+#[contractevent(topics = ["agent_paid"], data_format = "vec")]
+#[derive(Clone)]
+struct AgentPaid {
+    agent: Address,
+    to: Address,
+    asset: u32,
+    amount: i128,
+}
+
+#[contractevent(topics = ["yield_moved"], data_format = "vec")]
+#[derive(Clone)]
+struct YieldMoved {
+    adapter: Address,
+    asset: u32,
+    amount: i128,
+    direction: u32,
+}
+
 #[contractimpl]
 impl BellVault {
     #[allow(clippy::too_many_arguments)]
@@ -284,6 +374,9 @@ impl BellVault {
         store.set(&DataKey::ClaimGen, &0u32);
         store.set(&DataKey::Usdc, &usdc);
         store.set(&DataKey::Xlm, &xlm);
+        store.set(&DataKey::ExtraAssets, &Vec::<Address>::new(&env));
+        store.set(&DataKey::ExtraSnapshots, &Vec::<i128>::new(&env));
+        store.set(&DataKey::YieldDeployed, &0i128);
         store.set(&DataKey::Generation, &1u32);
         bump(&env);
         Mode { phase: PHASE_ACTIVE }.publish(&env);
@@ -296,13 +389,19 @@ impl BellVault {
 
     pub fn extend_heir(env: Env, heir: Address) {
         require_init(&env);
-        let key = DataKey::Heir(heir);
+        let key = DataKey::Heir(heir.clone());
         if !env.storage().persistent().has(&key) {
             panic!("heir");
         }
         env.storage()
             .persistent()
             .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        let extra_key = DataKey::HeirExtra(heir);
+        if env.storage().persistent().has(&extra_key) {
+            env.storage()
+                .persistent()
+                .extend_ttl(&extra_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        }
     }
 
     pub fn status(env: Env) -> Status {
@@ -339,7 +438,43 @@ impl BellVault {
             next_proposal_id: read_u64(&env, &DataKey::NextProposalId),
             passkey_enabled: env.storage().instance().has(&DataKey::PasskeyPk),
             passkey_nonce: read_u64(&env, &DataKey::PasskeyNonce),
+            extra_asset_count: read_extra_assets(&env).len(),
+            yield_adapter_set: env.storage().instance().has(&DataKey::YieldAdapter),
+            yield_deployed: read_yield_deployed(&env),
+            smart_account: true,
         }
+    }
+
+    pub fn assets(env: Env) -> Vec<Address> {
+        require_init(&env);
+        let mut out = Vec::new(&env);
+        out.push_back(asset_id(&env, ASSET_USDC));
+        out.push_back(asset_id(&env, ASSET_XLM));
+        let extra = read_extra_assets(&env);
+        let mut i = 0u32;
+        while i < extra.len() {
+            out.push_back(extra.get(i).unwrap());
+            i += 1;
+        }
+        out
+    }
+
+    pub fn heir_extra(env: Env, heir: Address) -> Vec<ExtraDrip> {
+        require_init(&env);
+        env.storage()
+            .persistent()
+            .get(&DataKey::HeirExtra(heir))
+            .unwrap_or_else(|| Vec::new(&env))
+    }
+
+    pub fn get_agent_policy(env: Env, agent: Address) -> Option<AgentPolicy> {
+        require_init(&env);
+        env.storage().persistent().get(&DataKey::Agent(agent))
+    }
+
+    pub fn get_yield_adapter(env: Env) -> Option<Address> {
+        require_init(&env);
+        env.storage().instance().get(&DataKey::YieldAdapter)
     }
 
     pub fn heir(env: Env, heir: Address) -> Option<HeirState> {
@@ -400,39 +535,12 @@ impl BellVault {
             .instance()
             .get(&DataKey::PasskeyPk)
             .unwrap_or_else(|| panic!("passkey"));
-        if auth_data.len() < 37 || client_data_json.len() == 0 || client_data_json.len() > 1024 {
-            panic!("webauthn");
-        }
-        // User Present (UP) flag bit 0 must be set in authenticatorData[32].
-        if (auth_data.get(32).unwrap() & 0x01) == 0 {
-            panic!("webauthn");
-        }
         let nonce = read_u64(&env, &DataKey::PasskeyNonce);
         let message = pq_message(&env, ACT_PASSKEY_CHECKIN, nonce, &Bytes::new(&env));
         let challenge_raw = env.crypto().sha256(&message).to_array();
-        let challenge_b64 = base64url_32(&challenge_raw);
-
-        let mut cdj_buf = [0u8; 1024];
-        let cdj_len = client_data_json.len() as usize;
-        client_data_json.copy_into_slice(&mut cdj_buf[..cdj_len]);
-        let cdj = &cdj_buf[..cdj_len];
-
-        if !contains_bytes(cdj, b"\"type\":\"webauthn.get\"") {
+        if !verify_webauthn_challenge(&env, &pk, &challenge_raw, &auth_data, &client_data_json, &sig) {
             panic!("webauthn");
         }
-        let mut needle = [0u8; 13 + 43 + 1];
-        needle[..13].copy_from_slice(b"\"challenge\":\"");
-        needle[13..56].copy_from_slice(&challenge_b64);
-        needle[56] = b'"';
-        if !contains_bytes(cdj, &needle) {
-            panic!("challenge");
-        }
-
-        let client_hash = env.crypto().sha256(&client_data_json).to_array();
-        let mut signed = auth_data;
-        signed.append(&Bytes::from_slice(&env, &client_hash));
-        let digest = env.crypto().sha256(&signed);
-        env.crypto().secp256r1_verify(&pk, &digest, &sig);
 
         let next = nonce.checked_add(1).unwrap_or_else(|| panic!("nonce"));
         env.storage().instance().set(&DataKey::PasskeyNonce, &next);
@@ -537,6 +645,142 @@ impl BellVault {
         let payload = Bytes::from_slice(&env, &pk.to_array());
         authorize_guardian(&env, 0, ACT_SET_PASSKEY, &payload, &sig);
         apply_passkey(&env, pk);
+        bump(&env);
+    }
+
+    /// Add an extra SEP-41 token (e.g., EURC, Benji/USDY RWA) to the vault (asset indices 3..=6).
+    pub fn add_asset(env: Env, token: Address, sig: BytesN<2420>) {
+        require_init(&env);
+        require_solo(&env);
+        only_owner_window(&env);
+        let payload = strkey_bytes(&token);
+        authorize_guardian(&env, 0, ACT_ADD_ASSET, &payload, &sig);
+        apply_add_asset(&env, token);
+        bump(&env);
+    }
+
+    /// Configure an AI Agent spending policy (fixed window + optional merchant whitelist).
+    pub fn set_agent_policy(
+        env: Env,
+        agent: Address,
+        limit: i128,
+        window_ledgers: u32,
+        allowed_recipients: Vec<Address>,
+        enabled: bool,
+        sig: BytesN<2420>,
+    ) {
+        require_init(&env);
+        require_solo(&env);
+        only_owner_window(&env);
+        let payload = agent_policy_payload(&env, &agent, limit, window_ledgers, enabled, &allowed_recipients);
+        authorize_guardian(&env, 0, ACT_SET_AGENT, &payload, &sig);
+        apply_agent_policy(&env, agent, limit, window_ledgers, allowed_recipients, enabled);
+        bump(&env);
+    }
+
+    /// Instant kill-switch allowing daily owner to disable an AI Agent immediately.
+    pub fn revoke_agent(env: Env, agent: Address) {
+        require_init(&env);
+        read_owner(&env).require_auth();
+        let key = DataKey::Agent(agent.clone());
+        let mut policy: AgentPolicy = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic!("agent"));
+        policy.enabled = false;
+        write_agent_policy(&env, &key, &policy);
+        bump(&env);
+        AgentSet {
+            agent,
+            limit: policy.limit,
+            window_ledgers: policy.window_ledgers,
+            enabled: 0,
+        }
+        .publish(&env);
+    }
+
+    /// Execute an x402 / MPP payment from the vault under an AI Agent's fixed-window policy.
+    pub fn agent_pay(env: Env, agent: Address, to: Address, asset: u32, amount: i128) {
+        require_init(&env);
+        only_active(&env);
+        agent.require_auth();
+        if amount <= 0 {
+            panic!("amount");
+        }
+        let key = DataKey::Agent(agent.clone());
+        let mut policy: AgentPolicy = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic!("agent"));
+        if !policy.enabled {
+            panic!("agent");
+        }
+        if !policy.allowed_recipients.is_empty() && !vec_contains_addr(&policy.allowed_recipients, &to) {
+            panic!("merchant");
+        }
+        let now = env.ledger().sequence();
+        let ep = budget_epoch(now, policy.start_ledger, policy.window_ledgers);
+        let prev_spent = if policy.spent_epoch == ep {
+            policy.spent
+        } else {
+            0
+        };
+        let next_spent = prev_spent
+            .checked_add(amount)
+            .unwrap_or_else(|| panic!("overflow"));
+        if next_spent > policy.limit {
+            panic!("agent_limit");
+        }
+        policy.spent = next_spent;
+        policy.spent_epoch = ep;
+        write_agent_policy(&env, &key, &policy);
+        push(&env, asset, &to, amount);
+        bump(&env);
+        AgentPaid {
+            agent,
+            to,
+            asset,
+            amount,
+        }
+        .publish(&env);
+    }
+
+    /// Register an approved DeFi/RWA yield adapter contract (solo mode).
+    pub fn set_yield_adapter(env: Env, adapter: Address, sig: BytesN<2420>) {
+        require_init(&env);
+        require_solo(&env);
+        only_owner_window(&env);
+        let payload = strkey_bytes(&adapter);
+        authorize_guardian(&env, 0, ACT_SET_YIELD_ADAPTER, &payload, &sig);
+        env.storage().instance().set(&DataKey::YieldAdapter, &adapter);
+        bump(&env);
+    }
+
+    /// Route idle vault funds into the approved DeFi/RWA yield adapter (ML-DSA-44 authorized).
+    pub fn yield_deposit(env: Env, asset: u32, amount: i128, sig: BytesN<2420>) {
+        require_init(&env);
+        require_solo(&env);
+        only_active(&env);
+        let payload = yield_payload(&env, asset, amount);
+        authorize_guardian(&env, 0, ACT_YIELD_DEPOSIT, &payload, &sig);
+        do_yield_deposit(&env, asset, amount);
+        bump(&env);
+    }
+
+    /// Recall funds from the yield adapter back into the vault.
+    /// Owner may recall during Active/Veto; permissionless auto-unwind allowed during Claimable.
+    pub fn yield_recall(env: Env, asset: u32, amount: i128) {
+        require_init(&env);
+        let now = env.ledger().sequence();
+        let phase = current_phase(&env, now);
+        if phase == PHASE_ACTIVE || phase == PHASE_VETO {
+            read_owner(&env).require_auth();
+        } else if phase != PHASE_CLAIMABLE {
+            panic!("phase");
+        }
+        do_yield_recall(&env, asset, amount);
         bump(&env);
     }
 
@@ -711,6 +955,36 @@ impl BellVault {
                 proposal.payload.copy_into_slice(&mut pk);
                 apply_passkey(&env, BytesN::from_array(&env, &pk));
             }
+            ACT_ADD_ASSET => {
+                only_owner_window(&env);
+                let token = parse_address(&env, &proposal.payload);
+                apply_add_asset(&env, token);
+            }
+            ACT_SET_AGENT => {
+                only_owner_window(&env);
+                let (agent, limit, window, enabled, recipients) =
+                    parse_agent_policy_payload(&env, &proposal.payload);
+                apply_agent_policy(&env, agent, limit, window, recipients, enabled);
+            }
+            ACT_SET_YIELD_ADAPTER => {
+                only_owner_window(&env);
+                if proposal.payload.len() == 0 {
+                    env.storage().instance().remove(&DataKey::YieldAdapter);
+                } else {
+                    let adapter = parse_address(&env, &proposal.payload);
+                    env.storage().instance().set(&DataKey::YieldAdapter, &adapter);
+                }
+            }
+            ACT_YIELD_DEPOSIT => {
+                only_active(&env);
+                let (asset, amount) = parse_yield_payload(&proposal.payload);
+                do_yield_deposit(&env, asset, amount);
+            }
+            ACT_YIELD_WITHDRAW => {
+                only_owner_window(&env);
+                let (asset, amount) = parse_yield_payload(&proposal.payload);
+                do_yield_recall(&env, asset, amount);
+            }
             _ => panic!("action"),
         }
         bump(&env);
@@ -750,13 +1024,22 @@ impl BellVault {
         }
         let mut snapshot = read_i128(&env, &DataKey::Snapshot);
         let mut snapshot_xlm = read_i128(&env, &DataKey::SnapshotXlm);
+        let mut extra_snaps = read_extra_snapshots(&env);
+        let extra_assets = read_extra_assets(&env);
         let mut claimed = read_u32(&env, &DataKey::ClaimedBps);
         if read_u32(&env, &DataKey::ClaimGen) != generation {
             snapshot = token_balance(&env, ASSET_USDC);
             snapshot_xlm = token_balance(&env, ASSET_XLM);
+            extra_snaps = Vec::new(&env);
+            let mut i = 0u32;
+            while i < extra_assets.len() {
+                extra_snaps.push_back(token_balance(&env, 3 + i));
+                i += 1;
+            }
             let store = env.storage().instance();
             store.set(&DataKey::Snapshot, &snapshot);
             store.set(&DataKey::SnapshotXlm, &snapshot_xlm);
+            store.set(&DataKey::ExtraSnapshots, &extra_snaps);
             store.set(&DataKey::FirstClaim, &now);
             store.set(&DataKey::ClaimGen, &generation);
             claimed = 0;
@@ -766,7 +1049,16 @@ impl BellVault {
         }
         let share_amount = bps_of(snapshot, share_bps);
         let share_xlm = bps_of(snapshot_xlm, share_bps);
-        if share_amount <= 0 && share_xlm <= 0 {
+        let mut extra_drips: Vec<ExtraDrip> = Vec::new(&env);
+        let mut extra_share_sum: i128 = 0;
+        let mut i = 0u32;
+        while i < extra_snaps.len() {
+            let s = bps_of(extra_snaps.get(i).unwrap(), share_bps);
+            extra_share_sum = extra_share_sum.saturating_add(s);
+            extra_drips.push_back(ExtraDrip { share: s, paid: 0 });
+            i += 1;
+        }
+        if share_amount <= 0 && share_xlm <= 0 && extra_share_sum <= 0 {
             panic!("share");
         }
         claimed = claimed.saturating_add(share_bps);
@@ -783,6 +1075,13 @@ impl BellVault {
             generation,
         };
         write_heir(&env, &key, &state);
+        if !extra_drips.is_empty() {
+            let extra_key = DataKey::HeirExtra(heir.clone());
+            env.storage().persistent().set(&extra_key, &extra_drips);
+            env.storage()
+                .persistent()
+                .extend_ttl(&extra_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        }
         bump(&env);
         Claimed {
             heir,
@@ -816,7 +1115,30 @@ impl BellVault {
             .unwrap_or_else(|_| panic!("drip"));
         let pay_xlm = bell_math::drip_pay(state.share_xlm, elapsed, window, state.paid_xlm)
             .unwrap_or_else(|_| panic!("drip"));
-        if pay <= 0 && pay_xlm <= 0 {
+
+        let extra_key = DataKey::HeirExtra(heir.clone());
+        let mut extra_drips: Vec<ExtraDrip> = env
+            .storage()
+            .persistent()
+            .get(&extra_key)
+            .unwrap_or_else(|| Vec::new(&env));
+        let mut extra_pays: Vec<i128> = Vec::new(&env);
+        let mut extra_paid_any = false;
+        let mut i = 0u32;
+        while i < extra_drips.len() {
+            let mut item = extra_drips.get(i).unwrap();
+            let p = bell_math::drip_pay(item.share, elapsed, window, item.paid)
+                .unwrap_or_else(|_| panic!("drip"));
+            if p > 0 {
+                extra_paid_any = true;
+                item.paid = item.paid.checked_add(p).unwrap_or_else(|| panic!("overflow"));
+                extra_drips.set(i, item);
+            }
+            extra_pays.push_back(p);
+            i += 1;
+        }
+
+        if pay <= 0 && pay_xlm <= 0 && !extra_paid_any {
             panic!("nothing");
         }
         state.paid = state
@@ -828,15 +1150,150 @@ impl BellVault {
             .checked_add(pay_xlm)
             .unwrap_or_else(|| panic!("overflow"));
         write_heir(&env, &key, &state);
+        if !extra_drips.is_empty() {
+            env.storage().persistent().set(&extra_key, &extra_drips);
+            env.storage()
+                .persistent()
+                .extend_ttl(&extra_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        }
         if pay > 0 {
             push(&env, ASSET_USDC, &heir, pay);
         }
         if pay_xlm > 0 {
             push(&env, ASSET_XLM, &heir, pay_xlm);
         }
+        let mut j = 0u32;
+        while j < extra_pays.len() {
+            let p = extra_pays.get(j).unwrap();
+            if p > 0 {
+                push(&env, 3 + j, &heir, p);
+            }
+            j += 1;
+        }
         bump(&env);
         Dripped { heir, pay, pay_xlm }.publish(&env);
     }
+}
+
+/// CAP-46 Soroban Custom Smart Account (`__check_auth`):
+/// Allows BellVault (`C...`) to act directly as a Protocol 30 quantum-safe or
+/// Passkey-authenticated smart account across Stellar DeFi dApps while Active.
+#[contractimpl]
+impl CustomAccountInterface for BellVault {
+    type Signature = VaultAuthSig;
+    type Error = AuthError;
+
+    fn __check_auth(
+        env: Env,
+        signature_payload: Hash<32>,
+        signatures: VaultAuthSig,
+        auth_contexts: Vec<Context>,
+    ) -> Result<(), AuthError> {
+        if !env.storage().instance().has(&DataKey::Owner) {
+            return Err(AuthError::NotInitialized);
+        }
+        if current_phase(&env, env.ledger().sequence()) != PHASE_ACTIVE {
+            return Err(AuthError::VaultNotActive);
+        }
+        let me = env.current_contract_address();
+        for ctx in auth_contexts.iter() {
+            match ctx {
+                Context::Contract(c) => {
+                    if c.contract == me {
+                        return Err(AuthError::SelfCallForbidden);
+                    }
+                }
+                Context::CreateContractHostFn(_) | Context::CreateContractWithCtorHostFn(_) => {
+                    return Err(AuthError::UnsupportedContext);
+                }
+            }
+        }
+        match signatures {
+            VaultAuthSig::Mldsa(key_index, sig) => {
+                if read_u32(&env, &DataKey::Threshold) != 1 {
+                    return Err(AuthError::MultisigRequired);
+                }
+                let guardians = read_guardians(&env);
+                if key_index >= guardians.len() {
+                    return Err(AuthError::InvalidKeyIndex);
+                }
+                let pk = guardians.get(key_index).unwrap();
+                let msg = Bytes::from_slice(&env, &signature_payload.to_array());
+                let context = Bytes::from_slice(&env, CONTEXT);
+                env.crypto().ml_dsa_44_verify(&pk, &msg, &sig, &context);
+                Ok(())
+            }
+            VaultAuthSig::PasskeyRaw(sig) => {
+                let pk: BytesN<65> = env
+                    .storage()
+                    .instance()
+                    .get(&DataKey::PasskeyPk)
+                    .ok_or(AuthError::PasskeyNotSet)?;
+                env.crypto()
+                    .secp256r1_verify(&pk, &signature_payload, &sig);
+                Ok(())
+            }
+            VaultAuthSig::PasskeyWebAuthn(auth_data, client_data_json, sig) => {
+                let pk: BytesN<65> = env
+                    .storage()
+                    .instance()
+                    .get(&DataKey::PasskeyPk)
+                    .ok_or(AuthError::PasskeyNotSet)?;
+                let challenge = signature_payload.to_array();
+                if !verify_webauthn_challenge(
+                    &env,
+                    &pk,
+                    &challenge,
+                    &auth_data,
+                    &client_data_json,
+                    &sig,
+                ) {
+                    return Err(AuthError::InvalidWebAuthn);
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+fn verify_webauthn_challenge(
+    env: &Env,
+    pk: &BytesN<65>,
+    challenge_raw: &[u8; 32],
+    auth_data: &Bytes,
+    client_data_json: &Bytes,
+    sig: &BytesN<64>,
+) -> bool {
+    if auth_data.len() < 37 || client_data_json.len() == 0 || client_data_json.len() > 1024 {
+        return false;
+    }
+    // User Present (UP) flag bit 0 must be set in authenticatorData[32].
+    if (auth_data.get(32).unwrap() & 0x01) == 0 {
+        return false;
+    }
+    let challenge_b64 = base64url_32(challenge_raw);
+    let mut cdj_buf = [0u8; 1024];
+    let cdj_len = client_data_json.len() as usize;
+    client_data_json.copy_into_slice(&mut cdj_buf[..cdj_len]);
+    let cdj = &cdj_buf[..cdj_len];
+
+    if !contains_bytes(cdj, b"\"type\":\"webauthn.get\"") {
+        return false;
+    }
+    let mut needle = [0u8; 13 + 43 + 1];
+    needle[..13].copy_from_slice(b"\"challenge\":\"");
+    needle[13..56].copy_from_slice(&challenge_b64);
+    needle[56] = b'"';
+    if !contains_bytes(cdj, &needle) {
+        return false;
+    }
+
+    let client_hash = env.crypto().sha256(client_data_json).to_array();
+    let mut signed = auth_data.clone();
+    signed.append(&Bytes::from_slice(env, &client_hash));
+    let digest = env.crypto().sha256(&signed);
+    env.crypto().secp256r1_verify(pk, &digest, sig);
+    true
 }
 
 fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
@@ -908,6 +1365,7 @@ fn do_abort(env: &Env) {
     store.set(&DataKey::ClaimedBps, &0u32);
     store.set(&DataKey::Snapshot, &0i128);
     store.set(&DataKey::SnapshotXlm, &0i128);
+    store.set(&DataKey::ExtraSnapshots, &Vec::<i128>::new(env));
     store.set(&DataKey::FirstClaim, &0u32);
     store.set(&DataKey::ClaimGen, &0u32);
     store.set(&DataKey::LastCheckin, &now);
@@ -926,6 +1384,11 @@ fn is_proposal_action(action: u32) -> bool {
             | ACT_ABORT
             | ACT_SET_GUARDIANS
             | ACT_SET_PASSKEY
+            | ACT_ADD_ASSET
+            | ACT_SET_AGENT
+            | ACT_SET_YIELD_ADAPTER
+            | ACT_YIELD_DEPOSIT
+            | ACT_YIELD_WITHDRAW
     )
 }
 
@@ -1040,9 +1503,7 @@ fn parse_withdraw_payload(env: &Env, payload: &Bytes) -> (u32, i128, Address) {
         panic!("payload");
     }
     let asset = payload.get(0).unwrap() as u32;
-    if asset != ASSET_USDC && asset != ASSET_XLM {
-        panic!("asset");
-    }
+    let _ = asset_id(env, asset);
     let mut amt_bytes = [0u8; 16];
     payload.slice(1..17).copy_into_slice(&mut amt_bytes);
     let amount = i128::from_be_bytes(amt_bytes);
@@ -1051,6 +1512,257 @@ fn parse_withdraw_payload(env: &Env, payload: &Bytes) -> (u32, i128, Address) {
     }
     let to = parse_address(env, &payload.slice(17..payload.len()));
     (asset, amount, to)
+}
+
+fn apply_add_asset(env: &Env, token: Address) {
+    let usdc: Address = env.storage().instance().get(&DataKey::Usdc).unwrap();
+    let xlm: Address = env.storage().instance().get(&DataKey::Xlm).unwrap();
+    if token == usdc || token == xlm {
+        panic!("dup");
+    }
+    let mut extra = read_extra_assets(env);
+    if extra.len() >= MAX_EXTRA_ASSETS {
+        panic!("max_assets");
+    }
+    if vec_contains_addr(&extra, &token) {
+        panic!("dup");
+    }
+    extra.push_back(token.clone());
+    let index = 2 + extra.len();
+    env.storage().instance().set(&DataKey::ExtraAssets, &extra);
+    AssetAdded {
+        asset_index: index,
+        token,
+    }
+    .publish(env);
+}
+
+fn agent_policy_payload(
+    env: &Env,
+    agent: &Address,
+    limit: i128,
+    window_ledgers: u32,
+    enabled: bool,
+    recipients: &Vec<Address>,
+) -> Bytes {
+    let mut out = Bytes::new(env);
+    let ab = strkey_bytes(agent);
+    out.append(&Bytes::from_slice(env, &(ab.len() as u16).to_be_bytes()));
+    out.append(&ab);
+    out.append(&Bytes::from_slice(env, &limit.to_be_bytes()));
+    out.append(&Bytes::from_slice(env, &window_ledgers.to_be_bytes()));
+    out.append(&Bytes::from_slice(env, &[if enabled { 1 } else { 0 }]));
+    out.append(&Bytes::from_slice(
+        env,
+        &(recipients.len() as u16).to_be_bytes(),
+    ));
+    let mut i = 0u32;
+    while i < recipients.len() {
+        let rb = strkey_bytes(&recipients.get(i).unwrap());
+        out.append(&Bytes::from_slice(env, &(rb.len() as u16).to_be_bytes()));
+        out.append(&rb);
+        i += 1;
+    }
+    out
+}
+
+fn parse_agent_policy_payload(
+    env: &Env,
+    payload: &Bytes,
+) -> (Address, i128, u32, bool, Vec<Address>) {
+    if payload.len() < 2 + 1 + 16 + 4 + 1 + 2 {
+        panic!("payload");
+    }
+    let mut b2 = [0u8; 2];
+    payload.slice(0..2).copy_into_slice(&mut b2);
+    let alen = u16::from_be_bytes(b2) as u32;
+    let mut pos = 2u32;
+    if pos + alen + 23 > payload.len() {
+        panic!("payload");
+    }
+    let agent = parse_address(env, &payload.slice(pos..(pos + alen)));
+    pos += alen;
+    let mut b16 = [0u8; 16];
+    payload.slice(pos..(pos + 16)).copy_into_slice(&mut b16);
+    let limit = i128::from_be_bytes(b16);
+    pos += 16;
+    let mut b4 = [0u8; 4];
+    payload.slice(pos..(pos + 4)).copy_into_slice(&mut b4);
+    let window = u32::from_be_bytes(b4);
+    pos += 4;
+    let enabled = payload.get(pos).unwrap() != 0;
+    pos += 1;
+    payload.slice(pos..(pos + 2)).copy_into_slice(&mut b2);
+    let rcount = u16::from_be_bytes(b2) as u32;
+    pos += 2;
+    if rcount > MAX_AGENT_MERCHANTS {
+        panic!("merchants");
+    }
+    let mut recipients = Vec::new(env);
+    let mut i = 0u32;
+    while i < rcount {
+        if pos + 2 > payload.len() {
+            panic!("payload");
+        }
+        payload.slice(pos..(pos + 2)).copy_into_slice(&mut b2);
+        let rlen = u16::from_be_bytes(b2) as u32;
+        pos += 2;
+        if pos + rlen > payload.len() {
+            panic!("payload");
+        }
+        recipients.push_back(parse_address(env, &payload.slice(pos..(pos + rlen))));
+        pos += rlen;
+        i += 1;
+    }
+    if pos != payload.len() {
+        panic!("payload");
+    }
+    (agent, limit, window, enabled, recipients)
+}
+
+fn apply_agent_policy(
+    env: &Env,
+    agent: Address,
+    limit: i128,
+    window_ledgers: u32,
+    allowed_recipients: Vec<Address>,
+    enabled: bool,
+) {
+    if enabled && (limit <= 0 || window_ledgers == 0 || allowed_recipients.len() > MAX_AGENT_MERCHANTS) {
+        panic!("config");
+    }
+    let now = env.ledger().sequence();
+    let policy = AgentPolicy {
+        limit,
+        window_ledgers,
+        start_ledger: now,
+        spent: 0,
+        spent_epoch: 0,
+        allowed_recipients,
+        enabled,
+    };
+    let key = DataKey::Agent(agent.clone());
+    write_agent_policy(env, &key, &policy);
+    AgentSet {
+        agent,
+        limit,
+        window_ledgers,
+        enabled: if enabled { 1 } else { 0 },
+    }
+    .publish(env);
+}
+
+fn yield_payload(env: &Env, asset: u32, amount: i128) -> Bytes {
+    if asset == 0 || asset > 2 + MAX_EXTRA_ASSETS {
+        panic!("asset");
+    }
+    if amount <= 0 {
+        panic!("amount");
+    }
+    let mut out = Bytes::new(env);
+    out.append(&Bytes::from_slice(env, &[asset as u8]));
+    out.append(&Bytes::from_slice(env, &amount.to_be_bytes()));
+    out
+}
+
+fn parse_yield_payload(payload: &Bytes) -> (u32, i128) {
+    if payload.len() != 17 {
+        panic!("payload");
+    }
+    let asset = payload.get(0).unwrap() as u32;
+    let mut b16 = [0u8; 16];
+    payload.slice(1..17).copy_into_slice(&mut b16);
+    let amount = i128::from_be_bytes(b16);
+    if amount <= 0 {
+        panic!("amount");
+    }
+    (asset, amount)
+}
+
+fn do_yield_deposit(env: &Env, asset: u32, amount: i128) {
+    let adapter: Address = env
+        .storage()
+        .instance()
+        .get(&DataKey::YieldAdapter)
+        .unwrap_or_else(|| panic!("adapter"));
+    push(env, asset, &adapter, amount);
+    let prev = read_yield_deployed(env);
+    env.storage()
+        .instance()
+        .set(&DataKey::YieldDeployed, &prev.saturating_add(amount));
+    YieldMoved {
+        adapter,
+        asset,
+        amount,
+        direction: 1,
+    }
+    .publish(env);
+}
+
+fn do_yield_recall(env: &Env, asset: u32, amount: i128) {
+    if amount <= 0 {
+        panic!("amount");
+    }
+    let adapter: Address = env
+        .storage()
+        .instance()
+        .get(&DataKey::YieldAdapter)
+        .unwrap_or_else(|| panic!("adapter"));
+    let token = asset_id(env, asset);
+    let me = env.current_contract_address();
+    env.invoke_contract::<()>(
+        &adapter,
+        &Symbol::new(env, "withdraw"),
+        vec![env, me.into_val(env), token.into_val(env), amount.into_val(env)],
+    );
+    let prev = read_yield_deployed(env);
+    let next = if amount >= prev { 0 } else { prev - amount };
+    env.storage().instance().set(&DataKey::YieldDeployed, &next);
+    YieldMoved {
+        adapter,
+        asset,
+        amount,
+        direction: 2,
+    }
+    .publish(env);
+}
+
+fn vec_contains_addr(list: &Vec<Address>, target: &Address) -> bool {
+    let mut i = 0u32;
+    while i < list.len() {
+        if list.get(i).unwrap() == *target {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn write_agent_policy(env: &Env, key: &DataKey, policy: &AgentPolicy) {
+    let store = env.storage().persistent();
+    store.set(key, policy);
+    store.extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+fn read_extra_assets(env: &Env) -> Vec<Address> {
+    env.storage()
+        .instance()
+        .get(&DataKey::ExtraAssets)
+        .unwrap_or_else(|| Vec::new(env))
+}
+
+fn read_extra_snapshots(env: &Env) -> Vec<i128> {
+    env.storage()
+        .instance()
+        .get(&DataKey::ExtraSnapshots)
+        .unwrap_or_else(|| Vec::new(env))
+}
+
+fn read_yield_deployed(env: &Env) -> i128 {
+    env.storage()
+        .instance()
+        .get(&DataKey::YieldDeployed)
+        .unwrap_or(0)
 }
 
 fn parse_address(env: &Env, raw: &Bytes) -> Address {
@@ -1190,7 +1902,7 @@ fn authorize_guardian(
 }
 
 fn withdraw_payload(env: &Env, asset: u32, amount: i128, to: &Address) -> Bytes {
-    if asset != ASSET_USDC && asset != ASSET_XLM {
+    if asset == 0 || asset > 2 + MAX_EXTRA_ASSETS {
         panic!("asset");
     }
     if amount <= 0 {
@@ -1260,6 +1972,14 @@ fn asset_id(env: &Env, asset: u32) -> Address {
     match asset {
         ASSET_USDC => env.storage().instance().get(&DataKey::Usdc).unwrap(),
         ASSET_XLM => env.storage().instance().get(&DataKey::Xlm).unwrap(),
+        n if n >= 3 => {
+            let extra = read_extra_assets(env);
+            let idx = n - 3;
+            if idx >= extra.len() {
+                panic!("asset");
+            }
+            extra.get(idx).unwrap()
+        }
         _ => panic!("asset"),
     }
 }

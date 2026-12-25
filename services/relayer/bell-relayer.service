@@ -1,0 +1,23 @@
+[Unit]
+Description=Bell Vault Gasless Fee-Sponsor Relayer & Watchdog Auto-TTL Keeper
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/bell-relayer
+Environment=NODE_ENV=production
+Environment=PORT=8788
+Environment=BIND_HOST=127.0.0.1
+Environment=DATA_DIR=/var/lib/bell-relayer
+Environment=WEB_CONFIG_PATH=/var/www/bell.astroteam.site/config.js
+EnvironmentFile=-/etc/bell-relayer.env
+ExecStart=/usr/bin/node /opt/bell-relayer/server.mjs
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/bell-relayer
+
+[Install]
+WantedBy=multi-user.target

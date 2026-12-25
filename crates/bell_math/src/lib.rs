@@ -20,6 +20,11 @@ pub const ACT_SET_GUARDIANS: u32 = 6;
 pub const ACT_SET_PASSKEY: u32 = 7;
 pub const ACT_APPROVE_PROP: u32 = 8;
 pub const ACT_PASSKEY_CHECKIN: u32 = 9;
+pub const ACT_ADD_ASSET: u32 = 10;
+pub const ACT_SET_AGENT: u32 = 11;
+pub const ACT_SET_YIELD_ADAPTER: u32 = 12;
+pub const ACT_YIELD_DEPOSIT: u32 = 13;
+pub const ACT_YIELD_WITHDRAW: u32 = 14;
 
 pub const PHASE_ACTIVE: u32 = 0;
 pub const PHASE_VETO: u32 = 1;
@@ -244,5 +249,73 @@ mod tests {
         assert_eq!(fold(b, &[a, c], 0b01), root);
         assert_eq!(fold(c, &[ab], 0b1), root);
         assert_ne!(fold(a, &[b, c], 0b01), root);
+    }
+
+    // Deterministic XorShift64 PRNG for zero-dependency property fuzzing.
+    fn next_rand(state: &mut u64) -> u64 {
+        let mut x = *state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *state = x;
+        x
+    }
+
+    #[test]
+    fn fuzz_drip_pay_conservation_and_monotonicity() {
+        let mut seed = 0x5EED_BEEF_CAFE_1337u64;
+        for _ in 0..2_000 {
+            let share = (next_rand(&mut seed) % 10_000_000_000_000) as i128;
+            let window = ((next_rand(&mut seed) % 500) + 1) as u32;
+            let steps = ((next_rand(&mut seed) % 12) + 1) as usize;
+            let mut elapsed = 0u32;
+            let mut paid = 0i128;
+            for _ in 0..steps {
+                let jump = (next_rand(&mut seed) % (window as u64 + 5)) as u32;
+                elapsed = elapsed.saturating_add(jump);
+                let pay = drip_pay(share, elapsed, window, paid).unwrap();
+                assert!(pay >= 0);
+                paid = paid.checked_add(pay).unwrap();
+                assert!(paid <= share);
+            }
+            // Final settlement at or beyond window must sum to exact share (zero dust lost).
+            let final_pay = drip_pay(share, window, window, paid).unwrap();
+            assert_eq!(paid + final_pay, share);
+            assert_eq!(drip_pay(share, window.saturating_add(99), window, share).unwrap(), 0);
+        }
+    }
+
+    #[test]
+    fn fuzz_budget_epoch_monotonic_and_next_boundary() {
+        let mut seed = 0xB0D9_E710_1234_5678u64;
+        for _ in 0..5_000 {
+            let start = (next_rand(&mut seed) % 1_000_000) as u32;
+            let window = ((next_rand(&mut seed) % 100_000) + 1) as u32;
+            let now = start.saturating_add((next_rand(&mut seed) % 5_000_000) as u32);
+            let ep = budget_epoch(now, start, window);
+            let next_boundary = next_budget_ledger(now, start, window);
+            assert!(next_boundary > now);
+            assert_eq!(budget_epoch(next_boundary - 1, start, window), ep);
+            assert_eq!(budget_epoch(next_boundary, start, window), ep + 1);
+        }
+    }
+
+    #[test]
+    fn fuzz_phase_transitions_total_ordering() {
+        let mut seed = 0xFA5E_0000_9999_AAAAu64;
+        for _ in 0..5_000 {
+            let last = (next_rand(&mut seed) % 5_000_000) as u32;
+            let period = ((next_rand(&mut seed) % 50_000) + 1) as u32;
+            let veto = ((next_rand(&mut seed) % 50_000) + 1) as u32;
+            let active_end = last + period;
+            let veto_end = active_end + veto;
+            assert_eq!(phase(last, last, period, veto, false), PHASE_ACTIVE);
+            assert_eq!(phase(active_end, last, period, veto, false), PHASE_ACTIVE);
+            assert_eq!(phase(active_end + 1, last, period, veto, false), PHASE_VETO);
+            assert_eq!(phase(veto_end - 1, last, period, veto, false), PHASE_VETO);
+            assert_eq!(phase(veto_end, last, period, veto, false), PHASE_CLAIMABLE);
+            assert_eq!(phase(last, last, period, veto, true), PHASE_STREAMING);
+            assert_eq!(phase(veto_end + 100, last, period, veto, true), PHASE_STREAMING);
+        }
     }
 }
