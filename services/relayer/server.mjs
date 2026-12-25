@@ -279,10 +279,24 @@ async function emitAlert(entry, severity, message) {
   if (entry.webhookUrl && isSafeWebhookUrl(entry.webhookUrl)) {
     fetch(entry.webhookUrl, {
       method: "POST",
-      headers: { "content-type": "application/json", "user-agent": "BellVault-Watchdog/1.0" },
+      headers: { "content-type": "application/json", "user-agent": "BellVault-Watchdog/2.0" },
       body: JSON.stringify(alert),
+      redirect: "error", // Security fix: block 302 SSRF redirect bypasses to private IPs
       signal: AbortSignal.timeout(5000),
     }).catch(() => {});
+  }
+}
+
+function isAllowedOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true; // Non-browser CLI/server clients
+  try {
+    const u = new URL(origin);
+    if (u.protocol === "https:" && u.hostname === "bell.astroteam.site") return true;
+    if ((u.hostname === "localhost" || u.hostname === "127.0.0.1") && u.protocol === "http:") return true;
+    return false;
+  } catch {
+    return false;
   }
 }
 
@@ -303,7 +317,16 @@ async function pollVaultEntry(entry) {
 
     let severity = "OK";
     let statusMsg = `Active (${ledgersUntilVeto} ledgers left in check-in window)`;
-    if (phase === 0 && ledgersUntilVeto <= Math.max(3, Math.floor(period * 0.25))) {
+    if (st.duress === true) {
+      severity = "CRITICAL_DURESS_ALARM";
+      statusMsg = "EMERGENCY DURESS LOCK TRIGGERED! Wallet frozen — owner may be under physical coercion.";
+    } else if (st.pending_exit === true) {
+      severity = "ALERT_FAST_EXIT_PENDING";
+      statusMsg = `Fast Full-Exit requested (executes at ledger ${st.pending_exit_after})! Cancel or Panic Freeze immediately if unauthorized.`;
+    } else if (st.frozen === true) {
+      severity = "WARN_FROZEN";
+      statusMsg = "Wallet is frozen via Panic Freeze. ML-DSA-44 unfreeze required.";
+    } else if (phase === 0 && ledgersUntilVeto <= Math.max(3, Math.floor(period * 0.25))) {
       severity = "WARN_SOON";
       statusMsg = `Check-in due soon: ${ledgersUntilVeto} ledgers (~${ledgersUntilVeto * 5}s) before Veto.`;
     } else if (phase === 1) {
@@ -413,11 +436,14 @@ const httpServer = http.createServer(async (req, res) => {
   const ip = clientIp(req);
 
   try {
+    if (req.method === "POST" && !isAllowedOrigin(req)) {
+      return sendJson(res, 403, { ok: false, error: "Forbidden cross-origin request" });
+    }
     if (req.method === "GET" && (url.pathname === "/api/health" || url.pathname === "/health")) {
       return sendJson(res, 200, {
         ok: true,
         service: "bell-vault-relayer",
-        version: "1.0.0",
+        version: "2.0.0",
         network: "testnet",
         sponsor: sponsorKp?.publicKey() || null,
         balanceXlm: sponsorBalanceXlm,

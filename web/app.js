@@ -650,19 +650,34 @@ async function loadRelayerAndWatchdog() {
       for (const w of wd.watched || []) {
         const div = document.createElement("div");
         div.className = "wd-item";
-        div.innerHTML = `
-          <div class="wd-head">
-            <strong>${w.label || "Bell Vault"}</strong>
-            <span class="phase-badge phase-${w.phase}">${w.phase}</span>
-          </div>
-          <div class="wd-sub">${w.vaultId}</div>
-          <div class="wd-sub">${w.message || "Monitoring…"}</div>
-          <div class="wd-sub">Gov: ${w.threshold}-of-${w.guardianCount} · Passkey: ${w.passkeyEnabled ? "ON" : "OFF"} · Auto-TTL: ${w.autoExtend ? "ON" : "OFF"}</div>
-        `;
+        const head = document.createElement("div");
+        head.className = "wd-head";
+        const title = document.createElement("strong");
+        title.textContent = w.label || "Bell Vault";
+        const badge = document.createElement("span");
+        badge.className = `phase-badge phase-${String(w.phase || "Active").replace(/[^A-Za-z]/g, "")}`;
+        badge.textContent = String(w.phase || "Active");
+        head.append(title, badge);
+        const s1 = document.createElement("div");
+        s1.className = "wd-sub";
+        s1.textContent = String(w.vaultId || "");
+        const s2 = document.createElement("div");
+        s2.className = "wd-sub";
+        s2.textContent = String(w.message || "Monitoring…");
+        const s3 = document.createElement("div");
+        s3.className = "wd-sub";
+        s3.textContent = `Gov: ${Number(w.threshold || 1)}-of-${Number(w.guardianCount || 1)} · Passkey: ${w.passkeyEnabled ? "ON" : "OFF"} · Auto-TTL: ${w.autoExtend ? "ON" : "OFF"}`;
+        div.append(head, s1, s2, s3);
         listEl.appendChild(div);
       }
       if (!(wd.watched || []).length) {
-        listEl.innerHTML = '<div class="wd-item"><div class="wd-sub">No vaults registered yet.</div></div>';
+        const empty = document.createElement("div");
+        empty.className = "wd-item";
+        const sub = document.createElement("div");
+        sub.className = "wd-sub";
+        sub.textContent = "No vaults registered yet.";
+        empty.appendChild(sub);
+        listEl.appendChild(empty);
       }
     }
 
@@ -670,12 +685,21 @@ async function loadRelayerAndWatchdog() {
     if (alertsEl) {
       alertsEl.innerHTML = "";
       if (!(wd.alerts || []).length) {
-        alertsEl.innerHTML = `<li class="log-ok"><span>✓ Watchdog active (polls every ${wd.pollIntervalSec}s). All monitored vaults healthy — zero alerts triggered.</span></li>`;
+        const li = document.createElement("li");
+        li.className = "log-ok";
+        const sp = document.createElement("span");
+        sp.textContent = `✓ Watchdog active (polls every ${Number(wd.pollIntervalSec || 60)}s). All monitored vaults healthy — zero alerts triggered.`;
+        li.appendChild(sp);
+        alertsEl.appendChild(li);
       } else {
         for (const a of wd.alerts) {
           const li = document.createElement("li");
           li.className = a.severity?.includes("ALERT") || a.severity?.includes("CRITICAL") ? "log-err" : "log-info";
-          li.innerHTML = `<span>[${a.severity}] ${a.label}: ${a.message}</span><span>${new Date(a.ts).toLocaleTimeString()}</span>`;
+          const s1 = document.createElement("span");
+          s1.textContent = `[${a.severity}] ${a.label}: ${a.message}`;
+          const s2 = document.createElement("span");
+          s2.textContent = new Date(a.ts).toLocaleTimeString();
+          li.append(s1, s2);
           alertsEl.appendChild(li);
         }
       }
