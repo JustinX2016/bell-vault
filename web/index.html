@@ -22,9 +22,12 @@
         <a href="#live" data-i18n="nav_live">Live Studio</a>
         <a href="/wallet/" style="color:#7dd3fc;">Bell Wallet ↗</a>
       </nav>
-      <div class="lang-toggle" role="group" aria-label="Language">
-        <button type="button" class="lang-btn active" data-lang="en">EN</button>
-        <button type="button" class="lang-btn" data-lang="vi">VI</button>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button type="button" class="btn ghost sm" id="btn-bell-ext" style="white-space:nowrap;">Connect Bell Wallet</button>
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button type="button" class="lang-btn active" data-lang="en">EN</button>
+          <button type="button" class="lang-btn" data-lang="vi">VI</button>
+        </div>
       </div>
     </div>
   </header>
@@ -42,7 +45,9 @@
           <div class="hero-actions">
             <a class="btn" href="#live" data-open-tab="studio" data-i18n="cta_studio">Launch Interactive Vault</a>
             <a class="btn ghost" href="#architecture" data-i18n="cta_bp">See Feature Blueprints</a>
+            <button type="button" class="btn ghost" id="btn-bell-ext-sign" style="display:none;">Verify PQ Sign (Bell Wallet)</button>
           </div>
+          <p id="bell-ext-banner" class="mono" style="margin:10px 0 0;font-size:12px;color:#7dd3fc;display:none;"></p>
         </div>
 
         <aside class="hero-card" aria-label="Vault Architecture Summary">

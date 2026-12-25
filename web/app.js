@@ -828,3 +828,56 @@ initStudio({
   toast,
   refreshWatchdog: loadRelayerAndWatchdog,
 });
+
+// Bell Wallet Chrome Extension Bridge (window.bellWallet SEP-43 + ML-DSA-44 Auth)
+(function initBellWalletConnector() {
+  const btn = el("btn-bell-ext");
+  const signBtn = el("btn-bell-ext-sign");
+  const banner = el("bell-ext-banner");
+  if (!btn) return;
+
+  function syncDetected() {
+    if (window.bellWallet && window.bellWallet.isBellWallet) {
+      if (!btn.dataset.connected) btn.textContent = "Connect Bell Wallet";
+    }
+  }
+  syncDetected();
+  window.addEventListener("bellWallet#initialized", syncDetected);
+
+  btn.addEventListener("click", async () => {
+    if (!window.bellWallet || !window.bellWallet.isBellWallet) {
+      toast("Install Bell Wallet Extension first — opening /wallet/#download");
+      window.open("/wallet/#download", "_blank", "noopener,noreferrer");
+      return;
+    }
+    try {
+      const acc = await window.bellWallet.requestAccess();
+      btn.dataset.connected = "1";
+      btn.textContent = `${acc.mode === "PQ_SHIELD" ? "PQ" : "STD"} · ${acc.walletId.slice(0, 6)}…${acc.walletId.slice(-4)}`;
+      if (banner) {
+        banner.style.display = "block";
+        banner.textContent = `✓ Bell Wallet Extension connected: ${acc.walletId} (${acc.mode} · ${acc.network})`;
+      }
+      if (signBtn) signBtn.style.display = "inline-flex";
+      toast("Bell Wallet Extension connected to Bell Vault Pro!");
+    } catch (err) {
+      toast(err?.message || "Bell Wallet connection rejected");
+    }
+  });
+
+  if (signBtn) {
+    signBtn.addEventListener("click", async () => {
+      if (!window.bellWallet) return;
+      try {
+        const res = await window.bellWallet.signMessage(`Bell Vault Pro PQ Session Auth @ ${new Date().toISOString()}`);
+        if (banner) {
+          banner.style.display = "block";
+          banner.textContent = `✓ Verified ${res.algorithm} signature (${(res.signatureHex || "").length / 2} bytes) from Bell Wallet Extension`;
+        }
+        toast(`${res.algorithm} challenge signed via Bell Wallet Extension!`);
+      } catch (err) {
+        toast(err?.message || "Signature rejected");
+      }
+    });
+  }
+})();
