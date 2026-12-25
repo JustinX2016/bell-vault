@@ -8,6 +8,10 @@
     "test": "cargo test --workspace"
   },
   "dependencies": {
+    "@noble/post-quantum": "^0.8.1",
     "@stellar/stellar-sdk": "17.5.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

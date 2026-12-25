@@ -12,7 +12,7 @@ Local proof, no Docker, no Stellar CLI, no API key:
 npm run judge
 ```
 
-That runs the JavaScript vectors (`scripts/codec.mjs`), `cargo test -p bell_math` (**8/8**), and `cargo test -p bell_vault` (**19/19**, including 2-of-3 `ML-DSA-44` multisig proposal queue, timelocked `rotate_mldsa`, and gasless `secp256r1` passkey check-in).
+That runs the JavaScript vectors (`scripts/codec.mjs`), `cargo test -p bell_math` (**8/8**), and `cargo test -p bell_vault` (**20/20**, including 2-of-3 `ML-DSA-44` multisig proposal queue, timelocked `rotate_mldsa`, raw P-256 `check_in_passkey`, and full W3C WebAuthn `check_in_webauthn`).
 
 Testnet sequence, after [Stellar CLI 30.0.1](https://github.com/stellar/stellar-cli/releases/tag/v30.0.1) is installed and `wasm32v1-none` is added:
 
@@ -23,34 +23,35 @@ npm run judge:net
 
 The script Friendbots four throwaway accounts (sponsor, issuer, and two heirs), opens trustlines, mints a 7-decimal asset named `BELL`, deposits both `BELL` (`100`) and `XLM` (`20`), verifies `check_in` does not reopen the spending budget, runs `withdraw_pq` and `set_heir_root` with `ML-DSA-44` (`bell-vault-v2`), waits past the veto window, claims the Merkle leaf, and drips both tokens. It does not use an OpenZeppelin relayer key. The Circle testnet USDC SAC is `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`; pass that address to `init` only when the depositor already holds it.
 
-## Live Testnet Deployment (v0.2.0 · 2026-12-25)
+## Live Testnet Deployment (v0.3.0 · 2026-12-25)
 
-- **Contract ID**: [`CCX5RXT6ZOFNZX4I2QWWOQNVZIE7PI6KJYBXFPOXNAJLWO6FV4C4OTM6`](https://stellar.expert/explorer/testnet/contract/CCX5RXT6ZOFNZX4I2QWWOQNVZIE7PI6KJYBXFPOXNAJLWO6FV4C4OTM6)
-- **Wasm Hash**: `632359c44a6f7325d307880bc7d2faa80c6073a517c00ed75f493192db27d8e3` (`24,101` bytes optimized, `22` exported functions)
-- **Live Console**: https://bell.astroteam.site
+- **Contract ID**: [`CC3PU6AV32I3OAB4IAVZHUK6QR2ZOISQ5CP3ZB4OS5PLSBJZKE3GQHAH`](https://stellar.expert/explorer/testnet/contract/CC3PU6AV32I3OAB4IAVZHUK6QR2ZOISQ5CP3ZB4OS5PLSBJZKE3GQHAH)
+- **Wasm Hash**: `d00d05380dc1e379abd42e4cf3ddca7379042f2c009a824773a80d9c7b297b7f` (`25,648` bytes optimized, `23` exported functions)
+- **Interactive Web App**: https://bell.astroteam.site *(1-click Testnet Vault deploy, browser `@noble/post-quantum` ML-DSA-44 signing, real W3C WebAuthn FaceID/TouchID/Windows Hello Passkey check-in + Software P-256 fallback, zero external CDN)*
 - **Final Snapshot**: `81.0 BELL` (`810000000`) + `20.0 XLM` (`200000000`), `claimed_bps = 6000`
 - **Full JSON**: [`deployments.json`](./deployments.json)
 
-## P2 Upgrades (v0.2.0)
+## P2 & Browser Interactive Upgrades (v0.3.0)
 
+- **Real Browser ML-DSA-44 Signing (`@noble/post-quantum`)**: Locally bundled `web/vendor/pq-bundle.js` (`29.7 KB`) generates FIPS 204 `ML-DSA-44` keypairs and 2,420-byte signatures verified natively by Stellar Protocol 30 (`ml_dsa_44_verify`) directly from the browser.
+- **Full W3C WebAuthn Passkey (`check_in_webauthn`) + Raw P-256 (`check_in_passkey`)**: On-chain verification of `authenticatorData || SHA-256(clientDataJSON)` with base64url challenge binding via host `secp256r1_verify`.
 - **Institutional M-of-N `ML-DSA-44` Multisig (Proposal Queue)**: Upgrade from solo (`1-of-1`) to up to `5` guardians (`set_guardians`). Once `threshold >= 2`, direct single-sig calls revert and actions flow through `propose_pq` → `approve_pq` → `execute_pq` (verifying at most **1 `ML-DSA-44` signature per TX**).
 - **Timelocked Governance Rotation**: `rotate_mldsa` and `set_guardians` proposals cannot execute until `ledger >= created + rotation_timelock`.
-- **Gasless Passkey Check-In (`secp256r1_verify`)**: `set_passkey` registers a 65-byte uncompressed P-256 key; `check_in_passkey(sig)` restarts the liveness clock with no `require_auth()` (sponsorable) and increments `passkey_nonce`, without reopening the fixed spending budget.
 
 | Step | Transaction Hash (Stellar Expert) |
 | --- | --- |
-| `create_bell_sac` | [`055568016e7b…555b42a2`](https://stellar.expert/explorer/testnet/tx/055568016e7bae5ad57fd117292f7461180155c29cda51bb4adc0f8d555b42a2) |
-| `upload_wasm` | [`61ddb76d05c8…1d1f8f42`](https://stellar.expert/explorer/testnet/tx/61ddb76d05c87881313e523e9fbe621ff550ea03017de29a4e61b5f41d1f8f42) |
-| `deploy_vault` | [`c80ca568838f…0d60367d`](https://stellar.expert/explorer/testnet/tx/c80ca568838fab43a5687caf10f7633ba9daef354801d112f2a375700d60367d) |
-| `init` | [`87548c124f71…b36758a5`](https://stellar.expert/explorer/testnet/tx/87548c124f719bd182a91715b91fed8bf8fd7ddd2ac77cb40f052f59b36758a5) |
-| `deposit_bell` | [`b1d2d77e49fa…2a7fa4382`](https://stellar.expert/explorer/testnet/tx/b1d2d77e49fa328a8c3879ca24f15c3d5a928d69d28bdfaca4976fc2a7fa4382) |
-| `deposit_xlm` | [`ba60156c29b4…2ca7ed730`](https://stellar.expert/explorer/testnet/tx/ba60156c29b456bd0555de918031e3b3085ce931d3bd98350de89492ca7ed730) |
-| `withdraw_daily` | [`686b53a3f467…35e6222a`](https://stellar.expert/explorer/testnet/tx/686b53a3f4676e5165734c83c9a536dfe51be1e6924f50e1910674fa35e6222a) |
-| `check_in` | [`a770535e878d…b7312eb`](https://stellar.expert/explorer/testnet/tx/a770535e878dcace46e9d4af59784ce2669a3ba75c8643a14b8132cf2b7312eb) |
-| `withdraw_pq_mldsa44` | [`7374572880fe…63251a3a`](https://stellar.expert/explorer/testnet/tx/7374572880fe2dc698e887c2aaa388382c442933de7dd184ef41bfdf63251a3a) |
-| `set_heir_root_mldsa44` | [`1a45a747170a…56bfd675`](https://stellar.expert/explorer/testnet/tx/1a45a747170a9d05a129b2dd7102ec620f307059670aa8d80fbb1bae56bfd675) |
-| `claim_heir` | [`3b602bf6aeed…b1af26e5`](https://stellar.expert/explorer/testnet/tx/3b602bf6aeed892770a19efa503a7f3f8884dc114b6c08218a077688b1af26e5) |
-| `withdraw_drip_dual` | [`4e2fb601b526…2bbc008ca`](https://stellar.expert/explorer/testnet/tx/4e2fb601b526af7682ddc201c62028529cf66ce0947dea7a430af1d2bbc008ca) |
+| `create_bell_sac` | [`998d69016c71…74ea209`](https://stellar.expert/explorer/testnet/tx/998d69016c71becce867b415f48fbd5a3ef4ec1ddecdb19ba7d81db2474ea209) |
+| `upload_wasm` | [`095dbaafd565…63622c0b`](https://stellar.expert/explorer/testnet/tx/095dbaafd5657518de48d033ab78529e52f6aeacc7b0c91deeae932963622c0b) |
+| `deploy_vault` | [`6581223d2d7d…1dab2c4c`](https://stellar.expert/explorer/testnet/tx/6581223d2d7dd9fe2a5025a562a15f46cfeee45f15cdba38e480cf541dab2c4c) |
+| `init` | [`7da043db1767…e67d0973b`](https://stellar.expert/explorer/testnet/tx/7da043db1767ff3566fd488f4b94157d67900e5b3d8ac7c0dc295f9e67d0973b) |
+| `deposit_bell` | [`eb5eeab7c843…3fea793ce`](https://stellar.expert/explorer/testnet/tx/eb5eeab7c843038f6c5f7ff09c428b04a966bae30c3c2c2f9d1b0a63fea793ce) |
+| `deposit_xlm` | [`a121a8e68e2d…68b445cdc`](https://stellar.expert/explorer/testnet/tx/a121a8e68e2d50384854ec82ba63c4f580d5f1a3598c2fbf5ee679d68b445cdc) |
+| `withdraw_daily` | [`e8cffe07dda9…31e57f41`](https://stellar.expert/explorer/testnet/tx/e8cffe07dda9ac508f50200bdd1f7e297c46d579f49579c89b9ab4fb31e57f41) |
+| `check_in` | [`58c139f91adc…69dcf11ad`](https://stellar.expert/explorer/testnet/tx/58c139f91adce7ef006d5c5b47794d76489b20363900498c0b6b54e69dcf11ad) |
+| `withdraw_pq_mldsa44` | [`6fed50814afe…2d91bf42`](https://stellar.expert/explorer/testnet/tx/6fed50814afe3f8ff3dbbfd23abe1134a34922a93f9a3501e87dd48b2d91bf42) |
+| `set_heir_root_mldsa44` | [`7566563f0ae2…c138e3c030`](https://stellar.expert/explorer/testnet/tx/7566563f0ae21f8c82815e388c04eb04a21d94333ff5ef891c61e4c138e3c030) |
+| `claim_heir` | [`44ae0c6e22be…54de3f28`](https://stellar.expert/explorer/testnet/tx/44ae0c6e22beac5362bf77e57647583698a9a27e47c51b7eabc3a9ad54de3f28) |
+| `withdraw_drip_dual` | [`d78d82c6744a…7810f2499`](https://stellar.expert/explorer/testnet/tx/d78d82c6744ae8027779ce21c5ed7352aef90ea874044130d6780e47810f2499) |
 
 ## Web Console
 

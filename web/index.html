@@ -44,7 +44,7 @@
                 <h1 data-i18n-html="s1_title">Post-Quantum Custody, <span class="accent">Built for Real Funds</span></h1>
                 <p data-i18n="s1_desc">Daily spending stays capped inside a fixed window. High-value moves require native ML-DSA-44 verification — bound to this network and vault.</p>
                 <div class="slide-actions">
-                  <a class="btn" href="#live" data-i18n="cta_console">Inspect Live Contract</a>
+                  <a class="btn" href="#live" data-open-tab="studio" data-i18n="cta_studio">Launch Interactive Vault</a>
                   <a class="btn ghost" href="#simulator" data-i18n="cta_sim">Try Simulator</a>
                 </div>
               </div>
@@ -107,11 +107,11 @@
         <div class="contract-strip">
           <div class="strip-left">
             <span>Testnet v0.2.0:</span>
-            <strong id="hero-contract">CCX5RXT6…OTM6</strong>
+            <strong id="hero-contract">CC3PU6AV…QHAH</strong>
             <button type="button" class="btn ghost sm icon-only" id="copy-hero-contract">Copy</button>
           </div>
           <div class="strip-links">
-            <a id="hero-expert" href="https://stellar.expert/explorer/testnet/contract/CCX5RXT6ZOFNZX4I2QWWOQNVZIE7PI6KJYBXFPOXNAJLWO6FV4C4OTM6" target="_blank" rel="noreferrer">Stellar Expert ↗</a>
+            <a id="hero-expert" href="https://stellar.expert/explorer/testnet/contract/CC3PU6AV32I3OAB4IAVZHUK6QR2ZOISQ5CP3ZB4OS5PLSBJZKE3GQHAH" target="_blank" rel="noreferrer">Stellar Expert ↗</a>
             <a href="https://github.com/JustinX2016/bell-vault/actions/runs/51706420351" target="_blank" rel="noreferrer">SEP-55 Attestation ↗</a>
             <a href="https://github.com/JustinX2016/bell-vault" target="_blank" rel="noreferrer">Source Code ↗</a>
           </div>
@@ -122,12 +122,12 @@
       <div class="metrics">
         <div class="wrap metrics-grid">
           <div class="metric">
-            <div class="metric-val">24,101<span>bytes</span></div>
-            <div class="metric-lbl" data-i18n="m1">Optimized Wasm · 22 functions</div>
+            <div class="metric-val">25,648<span>bytes</span></div>
+            <div class="metric-lbl" data-i18n="m1">Optimized Wasm · 23 functions (incl. WebAuthn)</div>
           </div>
           <div class="metric">
-            <div class="metric-val">27 / 27<span>pass</span></div>
-            <div class="metric-lbl" data-i18n="m2">Unit tests (math, PQ, 2-of-3, P-256)</div>
+            <div class="metric-val">28 / 28<span>pass</span></div>
+            <div class="metric-lbl" data-i18n="m2">Unit tests (math, PQ, 2-of-3, P-256, WebAuthn)</div>
           </div>
           <div class="metric">
             <div class="metric-val">15<span>txs</span></div>
@@ -455,12 +455,59 @@
 
           <!-- Clean Tabbed Workspace -->
           <div class="tool-tabs" role="tablist" aria-label="Console Tools">
-            <button type="button" class="tool-tab active" role="tab" data-tab="tx">01 · On-Chain TXs (15)</button>
-            <button type="button" class="tool-tab" role="tab" data-tab="heir">02 · Heir Claim Lookup</button>
-            <button type="button" class="tool-tab" role="tab" data-tab="merkle">03 · Merkle Tree Builder</button>
+            <button type="button" class="tool-tab active" role="tab" data-tab="studio">01 · Interactive Studio (Live)</button>
+            <button type="button" class="tool-tab" role="tab" data-tab="tx">02 · On-Chain TXs (15)</button>
+            <button type="button" class="tool-tab" role="tab" data-tab="heir">03 · Heir Claim Lookup</button>
+            <button type="button" class="tool-tab" role="tab" data-tab="merkle">04 · Merkle Tree Builder</button>
           </div>
 
-          <div class="tab-pane active" id="pane-tx">
+          <div class="tab-pane active" id="pane-studio">
+            <div class="studio-banner">
+              <div>
+                <h4 data-i18n="st_h">Sign Real ML-DSA-44 &amp; Passkey Transactions in Your Browser</h4>
+                <p data-i18n="st_p">Generates an ephemeral Testnet account (Friendbot) + real FIPS 204 ML-DSA-44 keypair via local @noble/post-quantum, deploys your own v0.3.0 Bell Vault, and submits real Protocol 30 transactions.</p>
+              </div>
+              <button type="button" class="btn" id="st-launch" data-i18n="st_launch_btn">Launch My Testnet Vault</button>
+            </div>
+
+            <div class="studio-meta">
+              <div class="studio-meta-item"><span>Your Live Vault</span><strong id="st-vault-id">Not launched yet</strong></div>
+              <div class="studio-meta-item"><span>Daily Ed25519</span><strong id="st-owner-id">—</strong></div>
+              <div class="studio-meta-item"><span>ML-DSA-44 Public Key</span><strong id="st-pq-pk">—</strong></div>
+              <div class="studio-meta-item"><span>Passkey Status</span><strong id="st-pk-status">Not Registered</strong></div>
+            </div>
+
+            <div class="studio-groups">
+              <div class="studio-group">
+                <h4>A · Daily Key &amp; Fixed Budget</h4>
+                <p>Daily cap is 5 XLM / 12 ledgers. Withdraw 3 XLM, check in, then try 3 XLM again to see the fixed-budget revert live.</p>
+                <button type="button" class="btn ghost sm" id="st-daily-wd" disabled>Withdraw 3 XLM (Ed25519)</button>
+                <button type="button" class="btn ghost sm" id="st-checkin" disabled>Check-In (Ed25519)</button>
+              </div>
+
+              <div class="studio-group">
+                <h4>B · Browser ML-DSA-44 (CAP-87)</h4>
+                <p>Signs a real 2,420-byte FIPS 204 signature in JS (<code>@noble/post-quantum</code>) verified natively by Stellar Protocol 30.</p>
+                <button type="button" class="btn primary-blue sm" id="st-pq-wd" disabled>ML-DSA-44 Withdraw 8 XLM</button>
+                <button type="button" class="btn ghost sm" id="st-set-root" disabled>ML-DSA-44 Commit Merkle Root</button>
+              </div>
+
+              <div class="studio-group">
+                <h4>C · Browser Passkey (secp256r1)</h4>
+                <p>Use TouchID / FaceID / Windows Hello (<code>check_in_webauthn</code>) or instant Software P-256 (<code>check_in_passkey</code>).</p>
+                <button type="button" class="btn primary-blue sm" id="st-reg-webauthn" disabled>Register WebAuthn Passkey</button>
+                <button type="button" class="btn ghost sm" id="st-ci-webauthn" disabled>WebAuthn Passkey Check-In</button>
+                <button type="button" class="btn ghost sm" id="st-reg-softp256" disabled>Register Software P-256</button>
+                <button type="button" class="btn ghost sm" id="st-ci-softp256" disabled>Software P-256 Check-In</button>
+              </div>
+            </div>
+
+            <ul class="studio-log" id="studio-log">
+              <li class="log-info"><span>Click "Launch My Testnet Vault" to deploy a fresh Protocol 30 Bell Vault funded with 20 XLM.</span></li>
+            </ul>
+          </div>
+
+          <div class="tab-pane" id="pane-tx">
             <p class="kpi-sub" style="margin:0 0 14px;">All 15 transactions executed on Protocol 30 Testnet via <code>npm run judge:net</code>.</p>
             <div id="tx-groups" class="tx-groups"></div>
           </div>
@@ -508,7 +555,7 @@
           <li><strong>SHA-256, Not ZK</strong>Heirs stay hidden until claim. Claiming reveals that heir and share.</li>
           <li><strong>No Yield</strong>Drip pays snapshotted <code>BELL</code> + <code>XLM</code> balances only — not a T-bill.</li>
           <li><strong>Testnet Only</strong>Built on <code>soroban-sdk 30.0.0</code>, unaudited, short demo clocks.</li>
-          <li><strong>Passkey Ready</strong><code>secp256r1_verify</code> is live on-chain and tested; browser WebAuthn UI comes next.</li>
+          <li><strong>Browser Passkey &amp; PQ Live</strong>Real W3C WebAuthn (<code>check_in_webauthn</code>) + local <code>@noble/post-quantum</code> ML-DSA-44 signing run directly in the Interactive Studio.</li>
           <li><strong>SEP-55 Provenance</strong>Attestation proves GitHub build origin for the wasm hash, not a security audit.</li>
         </ul>
       </div>
@@ -526,7 +573,7 @@
         &nbsp;·&nbsp;
         <a href="https://github.com/JustinX2016/bell-vault/actions/runs/51706420351" target="_blank" rel="noreferrer">SEP-55</a>
         &nbsp;·&nbsp;
-        <a href="https://stellar.expert/explorer/testnet/contract/CCX5RXT6ZOFNZX4I2QWWOQNVZIE7PI6KJYBXFPOXNAJLWO6FV4C4OTM6" target="_blank" rel="noreferrer">Explorer</a>
+        <a href="https://stellar.expert/explorer/testnet/contract/CC3PU6AV32I3OAB4IAVZHUK6QR2ZOISQ5CP3ZB4OS5PLSBJZKE3GQHAH" target="_blank" rel="noreferrer">Explorer</a>
       </div>
     </div>
   </footer>

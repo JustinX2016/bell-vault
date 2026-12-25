@@ -1,4 +1,5 @@
 import { CONFIG } from "./config.js";
+import { initStudio } from "./studio.js";
 
 const EXPERT_BASE = "https://stellar.expert/explorer/testnet";
 const LEDGER_SECONDS = 5;
@@ -52,7 +53,11 @@ const I18N = {
     s2_desc: "One post-quantum signature per transaction through an on-chain proposal queue, timelocked key rotation, and P-256 Passkey check-in.",
     s3_title: 'Hidden Heir List, <span class="accent">Dual-Asset Drip</span>',
     s3_desc: "Store heirs as one 32-byte SHA-256 Merkle root. After a missed check-in and veto window, both BELL and XLM vest linearly with zero stranded tokens.",
+    cta_studio: "Launch Interactive Vault",
     cta_console: "Inspect Live Contract",
+    st_h: "Sign Real ML-DSA-44 & Passkey Transactions in Your Browser",
+    st_p: "Generates an ephemeral Testnet account (Friendbot) + real FIPS 204 ML-DSA-44 keypair via local @noble/post-quantum, deploys your own v0.3.0 Bell Vault, and submits real Protocol 30 transactions.",
+    st_launch_btn: "Launch My Testnet Vault",
     cta_sim: "Try Simulator",
     cta_sec: "See Security Model",
     cta_merkle: "Open Merkle Builder",
@@ -62,8 +67,8 @@ const I18N = {
     tab2_s: "Proposal queue + timelock",
     tab3_t: "03 · Private Inheritance",
     tab3_s: "Merkle root + dual drip",
-    m1: "Optimized Wasm · 22 functions",
-    m2: "Unit tests (math, PQ, 2-of-3, P-256)",
+    m1: "Optimized Wasm · 23 functions (incl. WebAuthn)",
+    m2: "Unit tests (math, PQ, 2-of-3, P-256, WebAuthn)",
     m3: "Verified live on Stellar Testnet",
     m4: "Signed GitHub provenance build",
     how_kicker: "Simple Overview",
@@ -149,7 +154,11 @@ const I18N = {
     s2_desc: "1 chữ ký hậu lượng tử mỗi giao dịch qua hàng đợi đề xuất on-chain, có timelock đổi khóa và điểm danh bằng Passkey P-256 không tốn gas.",
     s3_title: 'Thừa Kế Riêng Tư, <span class="accent">Nhỏ Giọt 2 Token</span>',
     s3_desc: "Ẩn danh sách thừa kế trong 1 Merkle root 32 byte. Hết hạn veto, cả BELL và XLM đều giải ngân tuyến tính, không bị kẹt tài sản.",
+    cta_studio: "Chạy Két Tương Tác Live",
     cta_console: "Xem Contract Live",
+    st_h: "Ký ML-DSA-44 & Passkey thật ngay trên trình duyệt",
+    st_p: "Tự tạo ví Testnet (Friendbot) + cặp khóa FIPS 204 ML-DSA-44 bằng @noble/post-quantum cục bộ, deploy Bell Vault v0.3.0 riêng của bạn và gửi giao dịch thật lên Protocol 30.",
+    st_launch_btn: "Khởi tạo Két Testnet của tôi",
     cta_sim: "Thử mô phỏng",
     cta_sec: "Xem cơ chế bảo mật",
     cta_merkle: "Mở Merkle Builder",
@@ -159,8 +168,8 @@ const I18N = {
     tab2_s: "Proposal queue + timelock",
     tab3_t: "03 · Thừa Kế Riêng Tư",
     tab3_s: "Merkle root + drip 2 token",
-    m1: "Wasm tối ưu · 22 hàm",
-    m2: "Unit test (toán, PQ, 2-of-3, P-256)",
+    m1: "Wasm tối ưu · 23 hàm (gồm WebAuthn)",
+    m2: "Unit test (toán, PQ, 2-of-3, P-256, WebAuthn)",
     m3: "Giao dịch live trên Stellar Testnet",
     m4: "Build provenance đã ký trên GitHub",
     how_kicker: "Tổng quan ngắn gọn",
@@ -635,3 +644,13 @@ if (CONFIG.contractId) {
   renderContractMeta(CONFIG.contractId);
   read(CONFIG.contractId).catch((err) => { el("live-note").textContent = err.message || "Read failed."; });
 }
+
+initStudio({
+  onVaultReady: async (vaultId) => {
+    el("contract").value = vaultId;
+    renderContractMeta(vaultId);
+    await read(vaultId);
+  },
+  getComputedRoot: () => lastComputedRoot,
+  toast,
+});

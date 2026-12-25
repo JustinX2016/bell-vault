@@ -367,7 +367,7 @@ impl BellVault {
         do_check_in(&env, 0);
     }
 
-    /// Permissionless/gasless WebAuthn Passkey check-in (host `secp256r1_verify`).
+    /// Permissionless/gasless raw P-256 Passkey check-in (host `secp256r1_verify`).
     /// Does not reopen the spending budget.
     pub fn check_in_passkey(env: Env, sig: BytesN<64>) {
         require_init(&env);
@@ -383,6 +383,60 @@ impl BellVault {
         let next = nonce.checked_add(1).unwrap_or_else(|| panic!("nonce"));
         env.storage().instance().set(&DataKey::PasskeyNonce, &next);
         do_check_in(&env, 1);
+    }
+
+    /// Permissionless/gasless W3C WebAuthn Passkey check-in (TouchID / FaceID / Windows Hello).
+    /// Verifies `authenticatorData || SHA-256(clientDataJSON)` with `secp256r1_verify`,
+    /// binding `clientDataJSON.challenge` to `base64url(SHA-256(v2_message))`.
+    pub fn check_in_webauthn(
+        env: Env,
+        auth_data: Bytes,
+        client_data_json: Bytes,
+        sig: BytesN<64>,
+    ) {
+        require_init(&env);
+        let pk: BytesN<65> = env
+            .storage()
+            .instance()
+            .get(&DataKey::PasskeyPk)
+            .unwrap_or_else(|| panic!("passkey"));
+        if auth_data.len() < 37 || client_data_json.len() == 0 || client_data_json.len() > 1024 {
+            panic!("webauthn");
+        }
+        // User Present (UP) flag bit 0 must be set in authenticatorData[32].
+        if (auth_data.get(32).unwrap() & 0x01) == 0 {
+            panic!("webauthn");
+        }
+        let nonce = read_u64(&env, &DataKey::PasskeyNonce);
+        let message = pq_message(&env, ACT_PASSKEY_CHECKIN, nonce, &Bytes::new(&env));
+        let challenge_raw = env.crypto().sha256(&message).to_array();
+        let challenge_b64 = base64url_32(&challenge_raw);
+
+        let mut cdj_buf = [0u8; 1024];
+        let cdj_len = client_data_json.len() as usize;
+        client_data_json.copy_into_slice(&mut cdj_buf[..cdj_len]);
+        let cdj = &cdj_buf[..cdj_len];
+
+        if !contains_bytes(cdj, b"\"type\":\"webauthn.get\"") {
+            panic!("webauthn");
+        }
+        let mut needle = [0u8; 13 + 43 + 1];
+        needle[..13].copy_from_slice(b"\"challenge\":\"");
+        needle[13..56].copy_from_slice(&challenge_b64);
+        needle[56] = b'"';
+        if !contains_bytes(cdj, &needle) {
+            panic!("challenge");
+        }
+
+        let client_hash = env.crypto().sha256(&client_data_json).to_array();
+        let mut signed = auth_data;
+        signed.append(&Bytes::from_slice(&env, &client_hash));
+        let digest = env.crypto().sha256(&signed);
+        env.crypto().secp256r1_verify(&pk, &digest, &sig);
+
+        let next = nonce.checked_add(1).unwrap_or_else(|| panic!("nonce"));
+        env.storage().instance().set(&DataKey::PasskeyNonce, &next);
+        do_check_in(&env, 2);
     }
 
     pub fn withdraw(env: Env, to: Address, asset: u32, amount: i128) {
@@ -783,6 +837,51 @@ impl BellVault {
         bump(&env);
         Dripped { heir, pay, pay_xlm }.publish(&env);
     }
+}
+
+fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return false;
+    }
+    let mut i = 0;
+    let end = haystack.len() - needle.len();
+    while i <= end {
+        let mut j = 0;
+        while j < needle.len() && haystack[i + j] == needle[j] {
+            j += 1;
+        }
+        if j == needle.len() {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Encodes 32 raw bytes into 43 unpadded RFC 4648 base64url ASCII bytes.
+fn base64url_32(input: &[u8; 32]) -> [u8; 43] {
+    const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = [0u8; 43];
+    let mut i = 0;
+    let mut o = 0;
+    while i < 30 {
+        let b0 = input[i] as usize;
+        let b1 = input[i + 1] as usize;
+        let b2 = input[i + 2] as usize;
+        out[o] = TBL[b0 >> 2];
+        out[o + 1] = TBL[((b0 & 0x03) << 4) | (b1 >> 4)];
+        out[o + 2] = TBL[((b1 & 0x0f) << 2) | (b2 >> 6)];
+        out[o + 3] = TBL[b2 & 0x3f];
+        i += 3;
+        o += 4;
+    }
+    // Last 2 bytes (30, 31) -> 3 base64url characters (no '=' padding).
+    let b0 = input[30] as usize;
+    let b1 = input[31] as usize;
+    out[40] = TBL[b0 >> 2];
+    out[41] = TBL[((b0 & 0x03) << 4) | (b1 >> 4)];
+    out[42] = TBL[(b1 & 0x0f) << 2];
+    out
 }
 
 fn do_check_in(env: &Env, via_passkey: u32) {

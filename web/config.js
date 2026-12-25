@@ -1,72 +1,72 @@
 export const CONFIG = {
   "rpc": "https://soroban-testnet.stellar.org",
   "networkPassphrase": "Test SDF Network ; September 2015",
-  "contractId": "CCX5RXT6ZOFNZX4I2QWWOQNVZIE7PI6KJYBXFPOXNAJLWO6FV4C4OTM6",
-  "asset": "CBB3NZPEUU6O6WC2MT4PZ3UJP4WGBYRL7I5SY43BZ7NMSCBFJMY2TVL5",
+  "contractId": "CC3PU6AV32I3OAB4IAVZHUK6QR2ZOISQ5CP3ZB4OS5PLSBJZKE3GQHAH",
+  "asset": "CC6HV6I4BAMZC55ZK3LCOIEIL334UCJSIBAH7FETWC4Y3OW3FJHN6NK4",
   "assetCode": "BELL",
   "nativeSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   "circleUsdcSac": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
-  "wasmHash": "632359c44a6f7325d307880bc7d2faa80c6073a517c00ed75f493192db27d8e3",
+  "wasmHash": "d00d05380dc1e379abd42e4cf3ddca7379042f2c009a824773a80d9c7b297b7f",
   "labeledTxs": [
     {
       "step": "create_bell_sac",
-      "hash": "055568016e7bae5ad57fd117292f7461180155c29cda51bb4adc0f8d555b42a2"
+      "hash": "998d69016c71becce867b415f48fbd5a3ef4ec1ddecdb19ba7d81db2474ea209"
     },
     {
       "step": "trust_sponsor_bell",
-      "hash": "3ce53f72f06cd498bed26ae7af1b3210cd314a225d1891333cb0de01ba46817a"
+      "hash": "d1729acaf0c717560f98d1ea552e06dac3d7bc0af3b5f68c65f2d6280216dfa0"
     },
     {
       "step": "trust_heir_bell",
-      "hash": "6ad594ef0e5118544401eed8c02f2e633b5d008e9c18ad60f05b5b55ed5538ab"
+      "hash": "b5c9b7184bf638075664288736ddeb9564b2b7d99fd4d9474431388389c5f0bf"
     },
     {
       "step": "mint_bell",
-      "hash": "1c34f2b7aa163410a8c412f338059185598d442004fba35c79c4b706ba250a0a"
+      "hash": "9d22fca9f7112c0a17e1703230795c448daa4da8f1142036b84b43082d289dfa"
     },
     {
       "step": "upload_wasm",
-      "hash": "61ddb76d05c87881313e523e9fbe621ff550ea03017de29a4e61b5f41d1f8f42"
+      "hash": "095dbaafd5657518de48d033ab78529e52f6aeacc7b0c91deeae932963622c0b"
     },
     {
       "step": "deploy_vault",
-      "hash": "c80ca568838fab43a5687caf10f7633ba9daef354801d112f2a375700d60367d"
+      "hash": "6581223d2d7dd9fe2a5025a562a15f46cfeee45f15cdba38e480cf541dab2c4c"
     },
     {
       "step": "init",
-      "hash": "87548c124f719bd182a91715b91fed8bf8fd7ddd2ac77cb40f052f59b36758a5"
+      "hash": "7da043db1767ff3566fd488f4b94157d67900e5b3d8ac7c0dc295f9e67d0973b"
     },
     {
       "step": "deposit_bell",
-      "hash": "b1d2d77e49fa328a8c3879ca24f15c3d5a928d69d28bdfaca4976fc2a7fa4382"
+      "hash": "eb5eeab7c843038f6c5f7ff09c428b04a966bae30c3c2c2f9d1b0a63fea793ce"
     },
     {
       "step": "deposit_xlm",
-      "hash": "ba60156c29b456bd0555de918031e3b3085ce931d3bd98350de89492ca7ed730"
+      "hash": "a121a8e68e2d50384854ec82ba63c4f580d5f1a3598c2fbf5ee679d68b445cdc"
     },
     {
       "step": "withdraw_daily",
-      "hash": "686b53a3f4676e5165734c83c9a536dfe51be1e6924f50e1910674fa35e6222a"
+      "hash": "e8cffe07dda9ac508f50200bdd1f7e297c46d579f49579c89b9ab4fb31e57f41"
     },
     {
       "step": "check_in",
-      "hash": "a770535e878dcace46e9d4af59784ce2669a3ba75c8643a14b8132cf2b7312eb"
+      "hash": "58c139f91adce7ef006d5c5b47794d76489b20363900498c0b6b54e69dcf11ad"
     },
     {
       "step": "withdraw_pq_mldsa44",
-      "hash": "7374572880fe2dc698e887c2aaa388382c442933de7dd184ef41bfdf63251a3a"
+      "hash": "6fed50814afe3f8ff3dbbfd23abe1134a34922a93f9a3501e87dd48b2d91bf42"
     },
     {
       "step": "set_heir_root_mldsa44",
-      "hash": "1a45a747170a9d05a129b2dd7102ec620f307059670aa8d80fbb1bae56bfd675"
+      "hash": "7566563f0ae21f8c82815e388c04eb04a21d94333ff5ef891c61e4c138e3c030"
     },
     {
       "step": "claim_heir",
-      "hash": "3b602bf6aeed892770a19efa503a7f3f8884dc114b6c08218a077688b1af26e5"
+      "hash": "44ae0c6e22beac5362bf77e57647583698a9a27e47c51b7eabc3a9ad54de3f28"
     },
     {
       "step": "withdraw_drip_dual",
-      "hash": "4e2fb601b526af7682ddc201c62028529cf66ce0947dea7a430af1d2bbc008ca"
+      "hash": "d78d82c6744ae8027779ce21c5ed7352aef90ea874044130d6780e47810f2499"
     }
   ]
 };

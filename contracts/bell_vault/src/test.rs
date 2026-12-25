@@ -770,3 +770,54 @@ fn passkey_secp256r1_check_in_and_replay_protection() {
         .try_withdraw(&world.owner, &ASSET_USDC, &5_0000000)
         .is_err());
 }
+
+/// P2-4: Full W3C WebAuthn (`authenticatorData || SHA-256(clientDataJSON)`) passkey check-in.
+#[test]
+fn passkey_webauthn_check_in_and_challenge_binding() {
+    use p256::ecdsa::{signature::hazmat::PrehashSigner, Signature, SigningKey};
+
+    let env = Env::default();
+    let world = world(&env, 10_0000000);
+    let sk = SigningKey::from_bytes((&[77u8; 32]).into()).unwrap();
+    let vk_bytes = sk.verifying_key().to_encoded_point(false);
+    let pk_arr: [u8; 65] = vk_bytes.as_bytes().try_into().unwrap();
+    let set_sig = sign(&env, &world.id, &world.keys.secret, ACT_SET_PASSKEY, 0, &pk_arr);
+    world.client.set_passkey(&BytesN::from_array(&env, &pk_arr), &set_sig);
+
+    set_seq(&env, 115);
+    assert_eq!(world.client.status().phase, PHASE_VETO);
+
+    let msg = message(&env, &world.id, ACT_PASSKEY_CHECKIN, 0, &[]);
+    let challenge_raw = env.crypto().sha256(&Bytes::from_slice(&env, &msg)).to_array();
+    let b64 = super::base64url_32(&challenge_raw);
+    let b64_str = core::str::from_utf8(&b64).unwrap();
+    let cdj_str = std::format!(
+        "{{\"type\":\"webauthn.get\",\"challenge\":\"{b64_str}\",\"origin\":\"https://bell.astroteam.site\"}}"
+    );
+    let mut auth_arr = [0u8; 37];
+    auth_arr[32] = 0x05; // UP + UV flags set
+
+    let auth_data = Bytes::from_slice(&env, &auth_arr);
+    let client_data_json = Bytes::from_slice(&env, cdj_str.as_bytes());
+    let client_hash = env.crypto().sha256(&client_data_json).to_array();
+    let mut signed_bytes = std::vec::Vec::from(auth_arr);
+    signed_bytes.extend_from_slice(&client_hash);
+    let digest = env.crypto().sha256(&Bytes::from_slice(&env, &signed_bytes)).to_array();
+
+    let sig_raw: Signature = sk.sign_prehash(&digest).unwrap();
+    let sig_norm = sig_raw.normalize_s().unwrap_or(sig_raw);
+    let sig_bytes: [u8; 64] = sig_norm.to_bytes().into();
+    let sig_n = BytesN::from_array(&env, &sig_bytes);
+
+    world
+        .client
+        .check_in_webauthn(&auth_data, &client_data_json, &sig_n);
+    assert_eq!(world.client.status().phase, PHASE_ACTIVE);
+    assert_eq!(world.client.status().passkey_nonce, 1);
+
+    // Replay with the same WebAuthn assertion fails because passkey_nonce incremented.
+    assert!(world
+        .client
+        .try_check_in_webauthn(&auth_data, &client_data_json, &sig_n)
+        .is_err());
+}
