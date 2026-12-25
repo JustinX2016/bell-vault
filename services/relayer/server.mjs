@@ -484,6 +484,78 @@ const httpServer = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, mode: body.heir ? "extend-heir-gasless" : "extend-gasless", ...result });
     }
 
+    if (req.method === "POST" && url.pathname === "/api/wallet/check-in-webauthn") {
+      if (!allowRate(ip, "sponsor", 30, 5 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: "Rate limit exceeded." });
+      }
+      const body = await readBody(req);
+      if (!CONTRACT_RE.test(body.walletId || "")) {
+        return sendJson(res, 400, { ok: false, error: "Invalid Bell Wallet contract ID" });
+      }
+      const result = await submitSponsored(body.walletId, "check_in_webauthn", [
+        scBytes(body.authDataHex, 256),
+        scBytes(body.clientDataJsonHex, 1024),
+        scBytes(body.sigHex, 64),
+      ]);
+      return sendJson(res, 200, { ok: true, mode: "wallet-webauthn-checkin", ...result });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/wallet/check-in-passkey") {
+      if (!allowRate(ip, "sponsor", 30, 5 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: "Rate limit exceeded." });
+      }
+      const body = await readBody(req);
+      if (!CONTRACT_RE.test(body.walletId || "")) {
+        return sendJson(res, 400, { ok: false, error: "Invalid Bell Wallet contract ID" });
+      }
+      const result = await submitSponsored(body.walletId, "check_in_passkey", [scBytes(body.sigHex, 64)]);
+      return sendJson(res, 200, { ok: true, mode: "wallet-passkey-checkin", ...result });
+    }
+
+    if (req.method === "POST" && (url.pathname === "/api/wallet/send-passkey-raw" || url.pathname === "/api/wallet/send-passkey-webauthn")) {
+      if (!allowRate(ip, "sponsor", 30, 5 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: "Rate limit exceeded." });
+      }
+      const body = await readBody(req);
+      if (!CONTRACT_RE.test(body.walletId || "") || !ADDRESS_RE.test(body.to || "")) {
+        return sendJson(res, 400, { ok: false, error: "Invalid walletId or recipient" });
+      }
+      const asset = Number(body.asset);
+      if (!Number.isInteger(asset) || asset < 1 || asset > 6) {
+        return sendJson(res, 400, { ok: false, error: "Invalid asset index" });
+      }
+      const amt = BigInt(body.amount);
+      if (amt <= 0n) return sendJson(res, 400, { ok: false, error: "Invalid amount" });
+      const scAmt = xdr.ScVal.scvI128(new xdr.Int128Parts({
+        hi: xdr.Int64.fromString((amt >> 64n).toString()),
+        lo: xdr.Uint64.fromString((amt & ((1n << 64n) - 1n)).toString()),
+      }));
+      const isWebAuthn = url.pathname.endsWith("webauthn");
+      const args = isWebAuthn
+        ? [Address.fromString(body.to).toScVal(), xdr.ScVal.scvU32(asset), scAmt, scBytes(body.authDataHex, 256), scBytes(body.clientDataJsonHex, 1024), scBytes(body.sigHex, 64)]
+        : [Address.fromString(body.to).toScVal(), xdr.ScVal.scvU32(asset), scAmt, scBytes(body.sigHex, 64)];
+      const result = await submitSponsored(body.walletId, isWebAuthn ? "send_passkey_webauthn" : "send_passkey_raw", args);
+      return sendJson(res, 200, { ok: true, mode: isWebAuthn ? "wallet-webauthn-spend" : "wallet-passkey-spend", ...result });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/wallet/instant-exit-webauthn") {
+      if (!allowRate(ip, "sponsor", 15, 5 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: "Rate limit exceeded." });
+      }
+      const body = await readBody(req, 32_768);
+      if (!CONTRACT_RE.test(body.walletId || "") || !ADDRESS_RE.test(body.to || "")) {
+        return sendJson(res, 400, { ok: false, error: "Invalid walletId or recipient" });
+      }
+      const result = await submitSponsored(body.walletId, "instant_exit_all_webauthn", [
+        Address.fromString(body.to).toScVal(),
+        scBytes(body.authDataHex, 256),
+        scBytes(body.clientDataJsonHex, 1024),
+        scBytes(body.p256SigHex, 64),
+        scBytes(body.mldsaSigHex, 2420),
+      ]);
+      return sendJson(res, 200, { ok: true, mode: "wallet-2fa-instant-exit", ...result });
+    }
+
     if (req.method === "GET" && url.pathname === "/api/watchdog") {
       return sendJson(res, 200, {
         ok: true,
