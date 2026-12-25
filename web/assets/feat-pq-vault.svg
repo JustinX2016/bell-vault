@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 500" width="880" height="500" fill="none">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="880" y2="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#050b18"/>
+      <stop offset="100%" stop-color="#09152b"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="52%" cy="52%" r="48%">
+      <stop offset="0%" stop-color="#2563eb" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#050b18" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="coldBorder" x1="0" y1="0" x2="260" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="flowLine" x1="270" y1="0" x2="610" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.35"/>
+      <stop offset="50%" stop-color="#60a5fa" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#2dd4bf" stop-opacity="0.7"/>
+    </linearGradient>
+    <pattern id="g1" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" stroke="#60a5fa" stroke-opacity="0.05" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="880" height="500" rx="18" fill="url(#bg1)"/>
+  <rect width="880" height="500" rx="18" fill="url(#g1)"/>
+  <rect width="880" height="500" rx="18" fill="url(#glow1)"/>
+  <rect x="0.75" y="0.75" width="878.5" height="498.5" rx="17.25" stroke="#93c5fd" stroke-opacity="0.16" stroke-width="1.5"/>
+
+  <!-- Top Header Bar -->
+  <line x1="0" y1="54" x2="880" y2="54" stroke="#93c5fd" stroke-opacity="0.12"/>
+  <circle cx="24" cy="27" r="4.5" fill="#38bdf8"/>
+  <text x="40" y="31" fill="#dbeafe" font-family="Inter, Segoe UI, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">TWO-TIER CUSTODY · PROTOCOL 30 (CAP-87)</text>
+  <rect x="752" y="15" width="104" height="24" rx="12" fill="#2dd4bf" fill-opacity="0.14" stroke="#2dd4bf" stroke-opacity="0.4"/>
+  <text x="804" y="31" text-anchor="middle" fill="#5eead4" font-family="IBM Plex Mono, Consolas, monospace" font-size="10.5" font-weight="700">bell-vault-v2</text>
+
+  <!-- LEFT COLUMN: 3 Signer Tiers -->
+  <!-- Card 1: Daily Ed25519 -->
+  <g transform="translate(28, 78)">
+    <rect width="236" height="106" rx="13" fill="#0b172e" stroke="#93c5fd" stroke-opacity="0.18"/>
+    <text x="16" y="25" fill="#7dd3fc" font-family="Inter, Segoe UI, sans-serif" font-size="10" font-weight="700" letter-spacing="1.2">DAILY KEY</text>
+    <text x="16" y="47" fill="#ffffff" font-family="Inter, Segoe UI, sans-serif" font-size="16" font-weight="700">Ed25519 Owner</text>
+    <text x="16" y="68" fill="#96adc9" font-family="IBM Plex Mono, Consolas, monospace" font-size="11">check_in() · withdraw()</text>
+    <rect x="16" y="77" width="166" height="20" rx="6" fill="#fbbf24" fill-opacity="0.12" stroke="#fbbf24" stroke-opacity="0.35"/>
+    <text x="24" y="90.5" fill="#fde68a" font-family="IBM Plex Mono, Consolas, monospace" font-size="10">check_in ≠ budget reset</text>
+  </g>
+
+  <!-- Card 2: Gasless Passkey P-256 -->
+  <g transform="translate(28, 200)">
+    <rect width="236" height="106" rx="13" fill="#0b172e" stroke="#38bdf8" stroke-opacity="0.32"/>
+    <text x="16" y="25" fill="#38bdf8" font-family="Inter, Segoe UI, sans-serif" font-size="10" font-weight="700" letter-spacing="1.2">PASSKEY SIGNER</text>
+    <text x="16" y="47" fill="#ffffff" font-family="Inter, Segoe UI, sans-serif" font-size="16" font-weight="700">secp256r1 (P-256)</text>
+    <text x="16" y="68" fill="#96adc9" font-family="IBM Plex Mono, Consolas, monospace" font-size="11">check_in_passkey(sig64)</text>
+    <rect x="16" y="77" width="164" height="20" rx="6" fill="#2dd4bf" fill-opacity="0.12" stroke="#2dd4bf" stroke-opacity="0.35"/>
+    <text x="24" y="90.5" fill="#5eead4" font-family="IBM Plex Mono, Consolas, monospace" font-size="10">Gasless · passkey_nonce</text>
+  </g>
+
+  <!-- Card 3: Cold ML-DSA-44 -->
+  <g transform="translate(28, 322)">
+    <rect width="236" height="148" rx="13" fill="#0d1f40" stroke="url(#coldBorder)" stroke-width="1.8"/>
+    <text x="16" y="26" fill="#93c5fd" font-family="Inter, Segoe UI, sans-serif" font-size="10" font-weight="700" letter-spacing="1.2">POST-QUANTUM COLD KEY</text>
+    <text x="16" y="50" fill="#ffffff" font-family="Inter, Segoe UI, sans-serif" font-size="18" font-weight="700">ML-DSA-44</text>
+    <text x="16" y="71" fill="#bae6fd" font-family="IBM Plex Mono, Consolas, monospace" font-size="10.5">PK: 1,312 B · Sig: 2,420 B</text>
+    <text x="16" y="93" fill="#cbd5e1" font-family="IBM Plex Mono, Consolas, monospace" font-size="10.5">• withdraw_pq (any size)</text>
+    <text x="16" y="111" fill="#cbd5e1" font-family="IBM Plex Mono, Consolas, monospace" font-size="10.5">• set_heir_root · rotate_*</text>
+    <text x="16" y="129" fill="#cbd5e1" font-family="IBM Plex Mono, Consolas, monospace" font-size="10.5">• set_guardians · abort()</text>
+  </g>
+
+  <!-- Connectors Left -> Center -->
+  <path d="M264 131H308V162H324" stroke="#60a5fa" stroke-opacity="0.55" stroke-width="1.6"/>
+  <path d="M264 253H324" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="1.6"/>
+  <path d="M264 396H308V344H324" stroke="#7dd3fc" stroke-opacity="0.85" stroke-width="2"/>
+  <circle cx="324" cy="162" r="3.5" fill="#60a5fa"/>
+  <circle cx="324" cy="253" r="3.5" fill="#38bdf8"/>
+  <circle cx="324" cy="344" r="4" fill="#bae6fd"/>
+
+  <!-- CENTER: Host Verification & Replay Binding Core -->
+  <g transform="translate(324, 78)">
+    <rect width="268" height="392" rx="15" fill="#081429" stroke="#38bdf8" stroke-opacity="0.4" stroke-width="1.5"/>
+    <text x="18" y="28" fill="#38bdf8" font-family="Inter, Segoe UI, sans-serif" font-size="10.5" font-weight="700" letter-spacing="1.2">SOROBAN HOST ENGINE</text>
+    <text x="18" y="51" fill="#ffffff" font-family="Inter, Segoe UI, sans-serif" font-size="17" font-weight="700">Native Crypto Verify</text>
+    <text x="18" y="70" fill="#96adc9" font-family="Inter, Segoe UI, sans-serif" font-size="11.5">Zero PQ verifier compiled into Wasm.</text>
+
+    <!-- Message Binding Chips -->
+    <rect x="18" y="88" width="232" height="142" rx="11" fill="#0d1c38" stroke="#93c5fd" stroke-opacity="0.18"/>
+    <text x="30" y="109" fill="#93c5fd" font-family="IBM Plex Mono, Consolas, monospace" font-size="10" font-weight="700">SIGNED PAYLOAD (bell-vault-v2)</text>
+
+    <rect x="30" y="120" width="100" height="24" rx="6" fill="#2563eb" fill-opacity="0.28" stroke="#60a5fa" stroke-opacity="0.5"/>
+    <text x="80" y="136" text-anchor="middle" fill="#e0f2fe" font-family="IBM Plex Mono, Consolas, monospace" font-size="10">network_id 32B</text>
+
+    <rect x="138" y="120" width="100" height="24" rx="6" fill="#2563eb" fill-opacity="0.28" stroke="#60a5fa" stroke-opacity="0.5"/>
+    <text x="188" y="136" text-anchor="middle" fill="#e0f2fe" font-family="IBM Plex Mono, Consolas, monospace" font-size="10">vault_addr 56B</text>
+
+    <rect x="30" y="152" width="66" height="24" rx="6" fill="#0ea5e9" fill-opacity="0.2" stroke="#38bdf8" stroke-opacity="0.45"/>
+    <text x="63" y="168" text-anchor="middle" fill="#bae6fd" font-family="IBM Plex Mono, Consolas, monospace" font-size="10">action</text>
+
+    <rect x="103" y="152" width="66" height="24" rx="6" fill="#0ea5e9" fill-opacity="0.2" stroke="#38bdf8" stroke-opacity="0.45"/>
+    <text x="136" y="168" text-anchor="middle" fill="#bae6fd" font-family="IBM Plex Mono, Consolas, monospace" font-size="10">nonce</text>
+
+    <rect x="176" y="152" width="62" height="24" rx="6" fill="#0ea5e9" fill-opacity="0.2" stroke="#38bdf8" stroke-opacity="0.45"/>
+    <text x="207" y="168" text-anchor="middle" fill="#bae6fd" font-family="IBM Plex Mono, Consolas, monospace" font-size="10">data</text>
+
+    <text x="30" y="198" fill="#5eead4" font-family="IBM Plex Mono, Consolas, monospace" font-size="10">✓ Cross-vault replay blocked</text>
+    <text x="30" y="216" fill="#5eead4" font-family="IBM Plex Mono, Consolas, monospace" font-size="10">✓ Cross-network replay blocked</text>
+
+    <!-- Host Function Box -->
+    <rect x="18" y="246" width="232" height="62" rx="11" fill="#10254a" stroke="#38bdf8" stroke-opacity="0.55"/>
+    <text x="30" y="268" fill="#ffffff" font-family="IBM Plex Mono, Consolas, monospace" font-size="11.5" font-weight="700">env.crypto().ml_dsa_44_verify</text>
+    <text x="30" y="287" fill="#7dd3fc" font-family="IBM Plex Mono, Consolas, monospace" font-size="10.5">env.crypto().secp256r1_verify</text>
+
+    <!-- Nonce Atomic Rule -->
+    <rect x="18" y="322" width="232" height="52" rx="10" fill="#0b172e" stroke="#93c5fd" stroke-opacity="0.16"/>
+    <text x="30" y="343" fill="#dbeafe" font-family="Inter, Segoe UI, sans-serif" font-size="11.5" font-weight="600">Atomic Nonce &amp; Compact Binary</text>
+    <text x="30" y="361" fill="#96adc9" font-family="IBM Plex Mono, Consolas, monospace" font-size="10.5">24,101 B Wasm · nonce++ post-verify</text>
+  </g>
+
+  <!-- Connector Center -> Right -->
+  <path d="M592 175H632" stroke="url(#flowLine)" stroke-width="2"/>
+  <path d="M592 340H632" stroke="url(#flowLine)" stroke-width="2"/>
+  <circle cx="632" cy="175" r="3.5" fill="#2dd4bf"/>
+  <circle cx="632" cy="340" r="3.5" fill="#38bdf8"/>
+
+  <!-- RIGHT COLUMN: Fixed Budget + Protected Assets -->
+  <g transform="translate(632, 78)">
+    <rect width="220" height="186" rx="13" fill="#0b172e" stroke="#93c5fd" stroke-opacity="0.2"/>
+    <text x="16" y="25" fill="#38bdf8" font-family="Inter, Segoe UI, sans-serif" font-size="10" font-weight="700" letter-spacing="1.2">FIXED BUDGET EPOCH</text>
+    <text x="16" y="48" fill="#ffffff" font-family="Inter, Segoe UI, sans-serif" font-size="15.5" font-weight="700">Window Spending Cap</text>
+    <text x="16" y="70" fill="#96adc9" font-family="IBM Plex Mono, Consolas, monospace" font-size="10.5">epoch = (now-start)/W</text>
+    <!-- Progress bar -->
+    <text x="16" y="102" fill="#dbeafe" font-family="IBM Plex Mono, Consolas, monospace" font-size="11">4.0 / 10.0 BELL</text>
+    <rect x="16" y="110" width="188" height="10" rx="5" fill="#172a4a"/>
+    <rect x="16" y="110" width="76" height="10" rx="5" fill="#38bdf8"/>
+    <text x="16" y="142" fill="#f87171" font-family="IBM Plex Mono, Consolas, monospace" font-size="10">✗ +7.0 BELL after check_in</text>
+    <text x="16" y="160" fill="#f87171" font-family="IBM Plex Mono, Consolas, monospace" font-size="10">  → REVERT (limit)</text>
+  </g>
+
+  <g transform="translate(632, 282)">
+    <rect width="220" height="188" rx="13" fill="#0b172e" stroke="#2dd4bf" stroke-opacity="0.32"/>
+    <text x="16" y="25" fill="#2dd4bf" font-family="Inter, Segoe UI, sans-serif" font-size="10" font-weight="700" letter-spacing="1.2">VAULT RESERVES</text>
+    <text x="16" y="48" fill="#ffffff" font-family="Inter, Segoe UI, sans-serif" font-size="15.5" font-weight="700">Dual-Asset SACs</text>
+
+    <rect x="16" y="64" width="188" height="42" rx="9" fill="#0d1e3b" stroke="#60a5fa" stroke-opacity="0.28"/>
+    <text x="26" y="82" fill="#7dd3fc" font-family="IBM Plex Mono, Consolas, monospace" font-size="10">ASSET 1 · PRIMARY</text>
+    <text x="26" y="98" fill="#ffffff" font-family="IBM Plex Mono, Consolas, monospace" font-size="12" font-weight="700">BELL / Circle USDC</text>
+
+    <rect x="16" y="116" width="188" height="42" rx="9" fill="#0d1e3b" stroke="#2dd4bf" stroke-opacity="0.28"/>
+    <text x="26" y="134" fill="#5eead4" font-family="IBM Plex Mono, Consolas, monospace" font-size="10">ASSET 2 · NATIVE</text>
+    <text x="26" y="150" fill="#ffffff" font-family="IBM Plex Mono, Consolas, monospace" font-size="12" font-weight="700">XLM (Full Drip)</text>
+
+    <text x="16" y="176" fill="#96adc9" font-family="IBM Plex Mono, Consolas, monospace" font-size="9.5">Auto TTL extend: 30 → 120d</text>
+  </g>
+</svg>

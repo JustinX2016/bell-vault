@@ -16,7 +16,7 @@
         <span>Bell <b>Vault</b></span>
       </a>
       <nav>
-        <a href="#how" data-i18n="nav_how">How It Works</a>
+        <a href="#architecture" data-i18n="nav_arch">Features</a>
         <a href="#solutions" data-i18n="nav_solutions">Security</a>
         <a href="#simulator" data-i18n="nav_sim">Simulator</a>
         <a href="#live" data-i18n="nav_live">Live Console</a>
@@ -33,10 +33,11 @@
     <section class="hero-slider-wrap">
       <div class="wrap">
         <div class="hero-carousel" id="hero-carousel" aria-roledescription="carousel" aria-label="Key Features">
+          <div class="slide-counter" id="slide-counter">01 / 03</div>
           <div class="slides-track">
             <!-- Slide 1 -->
             <article class="slide active" data-slide="0">
-              <img class="slide-bg" src="./assets/slide-pq.svg" alt="" loading="eager">
+              <img class="slide-bg" src="./assets/slide-pq.jpg" alt="" loading="eager">
               <div class="slide-scrim"></div>
               <div class="slide-content">
                 <span class="pill"><span class="dot"></span> Stellar Protocol 30 · CAP-87</span>
@@ -51,7 +52,7 @@
 
             <!-- Slide 2 -->
             <article class="slide" data-slide="1">
-              <img class="slide-bg" src="./assets/slide-multisig.svg" alt="" loading="lazy">
+              <img class="slide-bg" src="./assets/slide-multisig.jpg" alt="" loading="lazy">
               <div class="slide-scrim"></div>
               <div class="slide-content">
                 <span class="pill"><span class="dot"></span> Institutional Governance</span>
@@ -140,8 +141,77 @@
       </div>
     </section>
 
+    <!-- Detailed Feature Blueprints -->
+    <section id="architecture" class="section reveal">
+      <div class="wrap">
+        <p class="kicker" data-i18n="bp_kicker">Feature Blueprints</p>
+        <h2 data-i18n="bp_title">See exactly how each defense layer works.</h2>
+        <p class="section-lede" data-i18n="bp_lede">Switch between our three core on-chain mechanisms — every wire, byte layout, and invariant matches the deployed Soroban contract.</p>
+
+        <div class="blueprint-tabs" role="tablist" aria-label="Feature Blueprints">
+          <button type="button" class="blueprint-tab active" role="tab" data-bp="0" data-i18n="bp_t1">01 · Post-Quantum Custody</button>
+          <button type="button" class="blueprint-tab" role="tab" data-bp="1" data-i18n="bp_t2">02 · 2-of-3 Proposal Queue</button>
+          <button type="button" class="blueprint-tab" role="tab" data-bp="2" data-i18n="bp_t3">03 · Merkle &amp; Dual Drip</button>
+        </div>
+
+        <div class="blueprint-stage active" data-bp-pane="0">
+          <div class="blueprint-frame">
+            <img src="./assets/feat-pq-vault.svg" alt="Two-Tier Custody and Protocol 30 ML-DSA-44 Host Verification diagram" loading="lazy">
+          </div>
+          <div class="blueprint-info">
+            <div>
+              <h3 data-i18n="bp0_h">Two-Tier Keys &amp; Native Host Verify</h3>
+              <p data-i18n="bp0_p">Daily operations stay smooth while high-value transfers sit behind NIST FIPS 204 ML-DSA-44 verified natively by Stellar Protocol 30.</p>
+              <ul class="blueprint-points">
+                <li data-i18n="bp0_b1">Fixed spending epoch: calling check_in() never resets spent allowance.</li>
+                <li data-i18n="bp0_b2">Every PQ signature binds network_id + vault_strkey + action + nonce (bell-vault-v2).</li>
+                <li data-i18n="bp0_b3">Gasless Passkey check-in verified natively with secp256r1_verify.</li>
+              </ul>
+            </div>
+            <div><a class="btn primary-blue sm" href="#live" data-i18n="cta_console">Inspect Live Contract</a></div>
+          </div>
+        </div>
+
+        <div class="blueprint-stage" data-bp-pane="1">
+          <div class="blueprint-frame">
+            <img src="./assets/feat-multisig-queue.svg" alt="Institutional 2-of-3 ML-DSA-44 Proposal Queue and Timelock diagram" loading="lazy">
+          </div>
+          <div class="blueprint-info">
+            <div>
+              <h3 data-i18n="bp1_h">2-of-3 Quorum at 1 PQ Sig / TX</h3>
+              <p data-i18n="bp1_p">Designed for Soroban’s transaction budget: each guardian signs in their own transaction through a persistent on-chain proposal queue.</p>
+              <ul class="blueprint-points">
+                <li data-i18n="bp1_b1">Direct single-sig calls automatically revert once threshold ≥ 2.</li>
+                <li data-i18n="bp1_b2">Bitmask tracking blocks duplicate approval by the same guardian.</li>
+                <li data-i18n="bp1_b3">Sensitive key rotations enforce a mandatory rotation_timelock delay.</li>
+              </ul>
+            </div>
+            <div><a class="btn primary-blue sm" href="https://github.com/JustinX2016/bell-vault/blob/main/contracts/bell_vault/src/lib.rs" target="_blank" rel="noreferrer" data-i18n="bp_code">View Contract Code ↗</a></div>
+          </div>
+        </div>
+
+        <div class="blueprint-stage" data-bp-pane="2">
+          <div class="blueprint-frame">
+            <img src="./assets/feat-merkle-drip.svg" alt="Private SHA-256 Merkle Inheritance and Dual-Asset Linear Drip diagram" loading="lazy">
+          </div>
+          <div class="blueprint-info">
+            <div>
+              <h3 data-i18n="bp2_h">Hidden Heirs &amp; Zero Stranded Assets</h3>
+              <p data-i18n="bp2_p">Only a 32-byte SHA-256 root sits on-chain before recovery. When claimed, both BELL/USDC and native XLM vest linearly with remainder math.</p>
+              <ul class="blueprint-points">
+                <li data-i18n="bp2_b1">Unclaimed heirs remain completely absent from ledger state.</li>
+                <li data-i18n="bp2_b2">First claim snapshots both vault assets; persistent storage auto-extends TTL.</li>
+                <li data-i18n="bp2_b3">Emergency ML-DSA-44 abort() bumps generation and freezes unpaid drip.</li>
+              </ul>
+            </div>
+            <div><a class="btn primary-blue sm" href="#live" data-open-tab="merkle" data-i18n="cta_merkle">Open Merkle Builder</a></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Simple 3-Step How It Works -->
-    <section id="how" class="section reveal">
+    <section id="how" class="section alt reveal">
       <div class="wrap">
         <p class="kicker" data-i18n="how_kicker">Simple Overview</p>
         <h2 data-i18n="how_title">Three steps to protect long-term crypto.</h2>
@@ -167,7 +237,7 @@
     </section>
 
     <!-- Compact Threat -> Fix Matrix -->
-    <section id="solutions" class="section alt reveal">
+    <section id="solutions" class="section reveal">
       <div class="wrap">
         <p class="kicker" data-i18n="sol_kicker">Why It Matters</p>
         <h2 data-i18n="sol_title">Four real risks, fixed inside the contract.</h2>
@@ -209,7 +279,7 @@
     </section>
 
     <!-- Interactive Phase Simulator -->
-    <section id="simulator" class="section reveal">
+    <section id="simulator" class="section alt reveal">
       <div class="wrap">
         <p class="kicker" data-i18n="sim_kicker">Interactive Demo</p>
         <h2 data-i18n="sim_title">Slide the clock to watch permissions change.</h2>
@@ -267,21 +337,45 @@
     </section>
 
     <!-- Use Cases -->
-    <section id="usecases" class="section alt reveal">
+    <section id="usecases" class="section reveal">
       <div class="wrap">
         <p class="kicker" data-i18n="use_kicker">Where It Fits</p>
         <h2 data-i18n="use_title">Practical for teams and families.</h2>
         <div class="grid-4" style="margin-top:22px;">
-          <article class="card"><div class="use-icon">🏛</div><h3 data-i18n="u1_t">DAO Treasury</h3><p data-i18n="u1_d">Ops spend daily allowance. Reserves stay behind 2-of-3 ML-DSA-44.</p></article>
-          <article class="card"><div class="use-icon">🛡</div><h3 data-i18n="u2_t">Family Estate</h3><p data-i18n="u2_d">Keep heir shares private until claim, paid out steadily over time.</p></article>
-          <article class="card"><div class="use-icon">⏱</div><h3 data-i18n="u3_t">Founder Backup</h3><p data-i18n="u3_d">Protect startup funds from single-key loss with a safe veto window.</p></article>
-          <article class="card"><div class="use-icon">🔑</div><h3 data-i18n="u4_t">Passkey Check-In</h3><p data-i18n="u4_d">Sponsor gasless P-256 check-ins from any modern device.</p></article>
+          <article class="card">
+            <div class="use-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18M5 10v8M9 10v8M15 10v8M19 10v8M2 18h20M12 3l9 5H3l9-5Z"/></svg>
+            </div>
+            <h3 data-i18n="u1_t">DAO Treasury</h3>
+            <p data-i18n="u1_d">Ops spend daily allowance. Reserves stay behind 2-of-3 ML-DSA-44.</p>
+          </article>
+          <article class="card">
+            <div class="use-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3.5V12c0 4.6-3.2 7.8-8 9-4.8-1.2-8-4.4-8-9V6.5L12 3Z"/><path d="M9.5 12.2l1.8 1.8 3.7-4"/></svg>
+            </div>
+            <h3 data-i18n="u2_t">Family Estate</h3>
+            <p data-i18n="u2_d">Keep heir shares private until claim, paid out steadily over time.</p>
+          </article>
+          <article class="card">
+            <div class="use-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>
+            </div>
+            <h3 data-i18n="u3_t">Founder Backup</h3>
+            <p data-i18n="u3_d">Protect startup funds from single-key loss with a safe veto window.</p>
+          </article>
+          <article class="card">
+            <div class="use-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M18 5l2 2"/></svg>
+            </div>
+            <h3 data-i18n="u4_t">Passkey Check-In</h3>
+            <p data-i18n="u4_d">Sponsor gasless P-256 check-ins from any modern device.</p>
+          </article>
         </div>
       </div>
     </section>
 
     <!-- Live Testnet Console -->
-    <section id="live" class="section reveal">
+    <section id="live" class="section alt reveal">
       <div class="wrap">
         <p class="kicker" data-i18n="live_kicker">Live Verification</p>
         <h2 data-i18n="live_title">Read directly from Stellar Testnet.</h2>
@@ -405,7 +499,7 @@
     </section>
 
     <!-- Transparency -->
-    <section id="limits" class="section alt">
+    <section id="limits" class="section reveal">
       <div class="wrap">
         <p class="kicker" data-i18n="lim_kicker">Transparency</p>
         <h2 data-i18n="lim_title">What to know before using it.</h2>

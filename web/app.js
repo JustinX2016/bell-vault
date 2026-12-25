@@ -20,10 +20,32 @@ const PHASE_WHY = {
 
 const I18N = {
   en: {
-    nav_how: "How It Works",
+    nav_arch: "Features",
     nav_solutions: "Security",
     nav_sim: "Simulator",
     nav_live: "Live Console",
+    bp_kicker: "Feature Blueprints",
+    bp_title: "See exactly how each defense layer works.",
+    bp_lede: "Switch between our three core on-chain mechanisms — every wire, byte layout, and invariant matches the deployed Soroban contract.",
+    bp_t1: "01 · Post-Quantum Custody",
+    bp_t2: "02 · 2-of-3 Proposal Queue",
+    bp_t3: "03 · Merkle & Dual Drip",
+    bp0_h: "Two-Tier Keys & Native Host Verify",
+    bp0_p: "Daily operations stay smooth while high-value transfers sit behind NIST FIPS 204 ML-DSA-44 verified natively by Stellar Protocol 30.",
+    bp0_b1: "Fixed spending epoch: calling check_in() never resets spent allowance.",
+    bp0_b2: "Every PQ signature binds network_id + vault_strkey + action + nonce (bell-vault-v2).",
+    bp0_b3: "Gasless Passkey check-in verified natively with secp256r1_verify.",
+    bp1_h: "2-of-3 Quorum at 1 PQ Sig / TX",
+    bp1_p: "Designed for Soroban’s transaction budget: each guardian signs in their own transaction through a persistent on-chain proposal queue.",
+    bp1_b1: "Direct single-sig calls automatically revert once threshold ≥ 2.",
+    bp1_b2: "Bitmask tracking blocks duplicate approval by the same guardian.",
+    bp1_b3: "Sensitive key rotations enforce a mandatory rotation_timelock delay.",
+    bp2_h: "Hidden Heirs & Zero Stranded Assets",
+    bp2_p: "Only a 32-byte SHA-256 root sits on-chain before recovery. When claimed, both BELL/USDC and native XLM vest linearly with remainder math.",
+    bp2_b1: "Unclaimed heirs remain completely absent from ledger state.",
+    bp2_b2: "First claim snapshots both vault assets; persistent storage auto-extends TTL.",
+    bp2_b3: "Emergency ML-DSA-44 abort() bumps generation and freezes unpaid drip.",
+    bp_code: "View Contract Code ↗",
     s1_title: 'Post-Quantum Custody, <span class="accent">Built for Real Funds</span>',
     s1_desc: "Daily spending stays capped inside a fixed window. High-value moves require native ML-DSA-44 verification — bound to this network and vault.",
     s2_title: '2-of-3 <span class="accent">ML-DSA-44</span> &amp; Gasless Passkey',
@@ -95,10 +117,32 @@ const I18N = {
     lim_title: "What to know before using it.",
   },
   vi: {
-    nav_how: "Cách hoạt động",
+    nav_arch: "Tính năng",
     nav_solutions: "Bảo mật",
     nav_sim: "Mô phỏng",
     nav_live: "Live Console",
+    bp_kicker: "Sơ đồ tính năng chi tiết",
+    bp_title: "Xem rõ từng lớp phòng thủ hoạt động on-chain.",
+    bp_lede: "Chuyển giữa 3 cơ chế cốt lõi — mọi luồng dữ liệu, định dạng byte và ràng buộc đều khớp 100% contract Soroban đang chạy.",
+    bp_t1: "01 · Két Hậu Lượng Tử",
+    bp_t2: "02 · Hàng đợi 2-of-3",
+    bp_t3: "03 · Merkle & Drip 2 Token",
+    bp0_h: "Bảo mật 2 tầng & xác thực trên Host",
+    bp0_p: "Chi tiêu hàng ngày mượt mà trong khi chuyển khoản lớn được bảo vệ bằng chuẩn NIST FIPS 204 ML-DSA-44 chạy trực tiếp trên Protocol 30.",
+    bp0_b1: "Cửa sổ chi tiêu cố định: gọi check_in() không bao giờ reset hạn mức.",
+    bp0_b2: "Mọi chữ ký PQ đều gắn chặt network_id + vault_strkey + action + nonce (bell-vault-v2).",
+    bp0_b3: "Điểm danh Passkey không tốn gas, xác thực native bằng secp256r1_verify.",
+    bp1_h: "Đồng thuận 2-of-3 với đúng 1 chữ ký PQ / TX",
+    bp1_p: "Tối ưu cho giới hạn tài nguyên Soroban: mỗi guardian ký trên 1 giao dịch riêng qua hàng đợi đề xuất lưu trên persistent storage.",
+    bp1_b1: "Mọi hàm ký đơn tự động bị chặn khi threshold ≥ 2.",
+    bp1_b2: "Kiểm tra bitmask chặn tuyệt đối việc 1 guardian duyệt trùng 2 lần.",
+    bp1_b3: "Đổi khóa ML-DSA hay đổi guardian bắt buộc chờ hết rotation_timelock.",
+    bp2_h: "Ẩn danh thừa kế & không kẹt tài sản",
+    bp2_p: "Trước lúc khôi phục chỉ có 1 Merkle root 32 byte trên sổ cái. Khi claim, cả BELL/USDC lẫn XLM đều mở khóa tuyến tính kèm trả phần dư.",
+    bp2_b1: "Người thừa kế chưa claim hoàn toàn không xuất hiện trong ledger state.",
+    bp2_b2: "Lượt claim đầu chụp đồng thời 2 token; persistent storage tự gia hạn TTL.",
+    bp2_b3: "Lệnh abort() bằng ML-DSA-44 tăng thế hệ và dừng ngay phần chưa trả.",
+    bp_code: "Xem mã nguồn Contract ↗",
     s1_title: 'Lưu Trữ Hậu Lượng Tử, <span class="accent">An Toàn Thực Tế</span>',
     s1_desc: "Chi tiêu hàng ngày nằm trong hạn mức cố định. Giao dịch lớn cần chữ ký ML-DSA-44 trên host — gắn chặt với mạng và địa chỉ ví này.",
     s2_title: 'Quản Trị <span class="accent">2-of-3 ML-DSA-44</span> &amp; Passkey',
@@ -207,8 +251,26 @@ function showSlide(index, resetTimer = true) {
     void t.offsetWidth; // restart progress bar animation cleanly
     t.classList.toggle("active", i === activeSlide);
   });
+  const counter = el("slide-counter");
+  if (counter) counter.textContent = `0${activeSlide + 1} / 0${slides.length}`;
   if (resetTimer) restartAuto();
 }
+
+let touchStartX = 0;
+carousel.addEventListener("touchstart", (e) => { touchStartX = e.changedTouches[0].clientX; }, { passive: true });
+carousel.addEventListener("touchend", (e) => {
+  const dx = e.changedTouches[0].clientX - touchStartX;
+  if (Math.abs(dx) > 45) showSlide(activeSlide + (dx < 0 ? 1 : -1));
+}, { passive: true });
+
+/* ---------------- Feature Blueprint Switcher ---------------- */
+document.querySelectorAll(".blueprint-tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const idx = btn.dataset.bp;
+    document.querySelectorAll(".blueprint-tab").forEach((b) => b.classList.toggle("active", b.dataset.bp === idx));
+    document.querySelectorAll(".blueprint-stage").forEach((s) => s.classList.toggle("active", s.dataset.bpPane === idx));
+  });
+});
 
 function restartAuto() {
   clearInterval(autoTimer);
