@@ -293,7 +293,9 @@ function isAllowedOrigin(req) {
   try {
     const u = new URL(origin);
     if (u.protocol === "https:" && u.hostname === "bell.astroteam.site") return true;
-    if ((u.hostname === "localhost" || u.hostname === "127.0.0.1") && u.protocol === "http:") return true;
+    if ((u.hostname === "localhost" || u.hostname === "127.0.0.1") && (u.protocol === "http:" || u.protocol === "https:")) return true;
+    if (u.protocol === "capacitor:" && u.hostname === "localhost") return true;
+    if (u.protocol === "chrome-extension:" || u.protocol === "moz-extension:") return true;
     return false;
   } catch {
     return false;
@@ -392,11 +394,10 @@ async function runWatchdogSweep() {
 
 function sendJson(res, status, body) {
   const payload = JSON.stringify(body);
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
-  });
+  res.statusCode = status;
+  res.setHeader("content-type", "application/json; charset=utf-8");
+  res.setHeader("cache-control", "no-store");
+  res.setHeader("x-content-type-options", "nosniff");
   res.end(payload);
 }
 
@@ -435,6 +436,24 @@ const httpServer = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   const ip = clientIp(req);
 
+  const origin = req.headers.origin || "";
+  const allowedOrigin = origin && isAllowedOrigin(req) ? origin : "";
+  if (req.method === "OPTIONS") {
+    if (!allowedOrigin) return sendJson(res, 403, { ok: false, error: "Forbidden cross-origin preflight" });
+    res.writeHead(204, {
+      "access-control-allow-origin": allowedOrigin,
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers": "content-type",
+      "access-control-max-age": "600",
+      "vary": "Origin",
+    });
+    return res.end();
+  }
+  if (allowedOrigin) {
+    res.setHeader("access-control-allow-origin", allowedOrigin);
+    res.setHeader("vary", "Origin");
+  }
+
   try {
     if (req.method === "POST" && !isAllowedOrigin(req)) {
       return sendJson(res, 403, { ok: false, error: "Forbidden cross-origin request" });
@@ -443,7 +462,7 @@ const httpServer = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         service: "bell-vault-relayer",
-        version: "2.0.0",
+        version: "2.1.0",
         network: "testnet",
         sponsor: sponsorKp?.publicKey() || null,
         balanceXlm: sponsorBalanceXlm,
