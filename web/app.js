@@ -24,7 +24,15 @@ const I18N = {
     nav_arch: "Features",
     nav_solutions: "Security",
     nav_sim: "Simulator",
-    nav_live: "Live Console",
+    nav_live: "Live Studio",
+    hero_title: 'Post-Quantum Custody &amp; <span class="accent">Private Inheritance</span>',
+    hero_sub: "Daily spending stays inside a fixed budget window. High-value moves require native ML-DSA-44 verification, 2-of-3 governance with timelock, and gasless WebAuthn Passkey check-ins.",
+    cta_bp: "See Feature Blueprints",
+    hc_title: "Protocol 30 Live Stack",
+    hp1: "Native CAP-87 host verify",
+    hp2: "1 PQ sig/TX + timelock",
+    hp3: "TouchID / Hello check-in",
+    hp4: "Hidden heirs · BELL + XLM",
     bp_kicker: "Feature Blueprints",
     bp_title: "See exactly how each defense layer works.",
     bp_lede: "Switch between our three core on-chain mechanisms — every wire, byte layout, and invariant matches the deployed Soroban contract.",
@@ -125,7 +133,15 @@ const I18N = {
     nav_arch: "Tính năng",
     nav_solutions: "Bảo mật",
     nav_sim: "Mô phỏng",
-    nav_live: "Live Console",
+    nav_live: "Live Studio",
+    hero_title: 'Lưu Trữ Hậu Lượng Tử &amp; <span class="accent">Thừa Kế Riêng Tư</span>',
+    hero_sub: "Chi tiêu hàng ngày nằm trong cửa sổ hạn mức cố định. Giao dịch lớn cần chữ ký ML-DSA-44 native, quản trị 2-of-3 có timelock và điểm danh Passkey WebAuthn không tốn gas.",
+    cta_bp: "Xem Sơ đồ Tính năng",
+    hc_title: "Hạ tầng Live Protocol 30",
+    hp1: "Xác thực native CAP-87",
+    hp2: "1 chữ ký PQ/TX + timelock",
+    hp3: "Điểm danh TouchID / Hello",
+    hp4: "Ẩn thừa kế · BELL + XLM",
     bp_kicker: "Sơ đồ tính năng chi tiết",
     bp_title: "Xem rõ từng lớp phòng thủ hoạt động on-chain.",
     bp_lede: "Chuyển giữa 3 cơ chế cốt lõi — mọi luồng dữ liệu, định dạng byte và ràng buộc đều khớp 100% contract Soroban đang chạy.",
@@ -244,34 +260,6 @@ async function copyText(text, label = "Copied") {
   catch { toast("Copy failed"); }
 }
 
-/* ---------------- Smooth Hero Carousel ---------------- */
-const carousel = el("hero-carousel");
-const slides = Array.from(document.querySelectorAll(".slide"));
-const tabs = Array.from(document.querySelectorAll(".carousel-tab"));
-let activeSlide = 0;
-let autoTimer = null;
-const SLIDE_MS = 6000;
-
-function showSlide(index, resetTimer = true) {
-  activeSlide = (index + slides.length) % slides.length;
-  slides.forEach((s, i) => s.classList.toggle("active", i === activeSlide));
-  tabs.forEach((t, i) => {
-    t.classList.remove("active");
-    void t.offsetWidth; // restart progress bar animation cleanly
-    t.classList.toggle("active", i === activeSlide);
-  });
-  const counter = el("slide-counter");
-  if (counter) counter.textContent = `0${activeSlide + 1} / 0${slides.length}`;
-  if (resetTimer) restartAuto();
-}
-
-let touchStartX = 0;
-carousel.addEventListener("touchstart", (e) => { touchStartX = e.changedTouches[0].clientX; }, { passive: true });
-carousel.addEventListener("touchend", (e) => {
-  const dx = e.changedTouches[0].clientX - touchStartX;
-  if (Math.abs(dx) > 45) showSlide(activeSlide + (dx < 0 ? 1 : -1));
-}, { passive: true });
-
 /* ---------------- Feature Blueprint Switcher ---------------- */
 document.querySelectorAll(".blueprint-tab").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -280,24 +268,6 @@ document.querySelectorAll(".blueprint-tab").forEach((btn) => {
     document.querySelectorAll(".blueprint-stage").forEach((s) => s.classList.toggle("active", s.dataset.bpPane === idx));
   });
 });
-
-function restartAuto() {
-  clearInterval(autoTimer);
-  autoTimer = setInterval(() => {
-    if (!carousel.classList.contains("paused")) showSlide(activeSlide + 1, false);
-  }, SLIDE_MS);
-}
-
-el("slide-prev").addEventListener("click", () => showSlide(activeSlide - 1));
-el("slide-next").addEventListener("click", () => showSlide(activeSlide + 1));
-tabs.forEach((t) => t.addEventListener("click", () => showSlide(Number(t.dataset.goto))));
-carousel.addEventListener("mouseenter", () => carousel.classList.add("paused"));
-carousel.addEventListener("mouseleave", () => carousel.classList.remove("paused"));
-carousel.addEventListener("keydown", (e) => {
-  if (e.key === "ArrowLeft") showSlide(activeSlide - 1);
-  if (e.key === "ArrowRight") showSlide(activeSlide + 1);
-});
-restartAuto();
 
 /* ---------------- i18n Toggle ---------------- */
 function applyLang(next) {
