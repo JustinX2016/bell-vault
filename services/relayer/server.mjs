@@ -5,9 +5,11 @@ import path from "node:path";
 import {
   Account,
   Address,
+  Asset,
   Contract,
   Keypair,
   Networks,
+  StrKey,
   TransactionBuilder,
   rpc,
   scValToNative,
@@ -34,6 +36,8 @@ const PHASE_NAMES = ["Active", "Veto", "Claimable", "Streaming"];
 const CONTRACT_RE = /^C[A-Z2-7]{55}$/;
 const ADDRESS_RE = /^[GC][A-Z2-7]{55}$/;
 const HEX_RE = /^[0-9a-fA-F]+$/;
+const NATIVE_XLM_SAC_ID = Asset.native().contractId(NETWORK_PASSPHRASE);
+const REQUIRED_X402_STROOPS = 10_000_000n; // 1.00 XLM
 
 const server = new rpc.Server(RPC_URL);
 const startedAt = Date.now();
@@ -380,7 +384,7 @@ async function pollVaultEntry(entry) {
     entry.threshold = Number(st.threshold || 1);
     entry.guardianCount = Number(st.guardian_count || 1);
     entry.passkeyEnabled = Boolean(st.passkey_enabled);
-    entry.balance = st.balance;
+    entry.balance = st.balance_primary ?? st.balance;
     entry.balanceXlm = st.balance_xlm;
 
     if (prevPhase !== undefined && (prevPhase !== phase || (prevSeverity !== severity && severity !== "OK"))) {
@@ -488,7 +492,7 @@ const httpServer = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         service: "bell-vault-relayer",
-        version: "3.3.0",
+        version: "4.0.0",
         network: "testnet",
         sponsor: sponsorKp?.publicKey() || null,
         balanceXlm: sponsorBalanceXlm,
@@ -677,11 +681,20 @@ const httpServer = http.createServer(async (req, res) => {
       if (!CONTRACT_RE.test(body.walletId || "") || !ADDRESS_RE.test(body.to || "")) {
         return sendJson(res, 400, { ok: false, error: "Invalid walletId or recipient" });
       }
+      if (!allowWalletGasQuota(body.walletId)) {
+        return sendJson(res, 429, { ok: false, error: `Daily per-wallet gas quota (${MAX_SPONSOR_PER_WALLET_DAY} TX/day) reached` });
+      }
       const asset = Number(body.asset);
       if (!Number.isInteger(asset) || asset < 1 || asset > 6) {
         return sendJson(res, 400, { ok: false, error: "Invalid asset index" });
       }
-      const amt = BigInt(body.amount);
+      let amt;
+      try {
+        if (!/^\d+$/.test(String(body.amount ?? "").trim())) throw new Error("bad");
+        amt = BigInt(body.amount);
+      } catch {
+        return sendJson(res, 400, { ok: false, error: "Invalid amount" });
+      }
       if (amt <= 0n) return sendJson(res, 400, { ok: false, error: "Invalid amount" });
       const scAmt = xdr.ScVal.scvI128(new xdr.Int128Parts({
         hi: xdr.Int64.fromString((amt >> 64n).toString()),
@@ -702,6 +715,9 @@ const httpServer = http.createServer(async (req, res) => {
       const body = await readBody(req, 32_768);
       if (!CONTRACT_RE.test(body.walletId || "") || !ADDRESS_RE.test(body.to || "")) {
         return sendJson(res, 400, { ok: false, error: "Invalid walletId or recipient" });
+      }
+      if (!allowWalletGasQuota(body.walletId)) {
+        return sendJson(res, 429, { ok: false, error: `Daily per-wallet gas quota (${MAX_SPONSOR_PER_WALLET_DAY} TX/day) reached` });
       }
       const result = await submitSponsored(body.walletId, "instant_exit_all_webauthn", [
         Address.fromString(body.to).toScVal(),
@@ -838,6 +854,12 @@ const httpServer = http.createServer(async (req, res) => {
 
     const pkMatch = url.pathname.match(/^\/api\/passkey-bridge\/([0-9a-f]{16})(?:\/(complete|cancel))?$/);
     if (pkMatch) {
+      const rateOk = req.method === "GET"
+        ? allowRate(ip, "pkbridge-poll", 120, 60_000)
+        : allowRate(ip, "pkbridge-act", 30, 5 * 60_000);
+      if (!rateOk) {
+        return sendJson(res, 429, { ok: false, error: "Rate limit exceeded. Try again shortly." });
+      }
       prunePasskeySessions();
       const [, sid, sub] = pkMatch;
       const entry = passkeyBridgeSessions.get(sid);
@@ -877,7 +899,26 @@ const httpServer = http.createServer(async (req, res) => {
           if (!credIdHex || !HEX_RE.test(credIdHex) || credIdHex.length > 512) {
             return sendJson(res, 400, { ok: false, error: "Invalid credential ID hex" });
           }
-          entry.result = { pk65Hex, credIdHex, deviceLabel };
+          const regResult = { pk65Hex, credIdHex, deviceLabel };
+          const hasPop = body.authDataHex !== undefined || body.clientDataJsonHex !== undefined || body.sigHex !== undefined;
+          if (hasPop) {
+            const authDataHex = String(body.authDataHex || "").trim().toLowerCase();
+            const clientDataJsonHex = String(body.clientDataJsonHex || "").trim().toLowerCase();
+            const sigHex = String(body.sigHex || "").trim().toLowerCase();
+            if (!authDataHex || authDataHex.length % 2 !== 0 || !HEX_RE.test(authDataHex) || authDataHex.length > 512) {
+              return sendJson(res, 400, { ok: false, error: "Invalid PoP authDataHex" });
+            }
+            if (!clientDataJsonHex || clientDataJsonHex.length % 2 !== 0 || !HEX_RE.test(clientDataJsonHex) || clientDataJsonHex.length > 2048) {
+              return sendJson(res, 400, { ok: false, error: "Invalid PoP clientDataJsonHex" });
+            }
+            if (!/^[0-9a-f]{128}$/.test(sigHex)) {
+              return sendJson(res, 400, { ok: false, error: "PoP sigHex must be 64-byte compact low-S secp256r1 signature" });
+            }
+            regResult.authDataHex = authDataHex;
+            regResult.clientDataJsonHex = clientDataJsonHex;
+            regResult.sigHex = sigHex;
+          }
+          entry.result = regResult;
         } else {
           const authDataHex = String(body.authDataHex || "").trim().toLowerCase();
           const clientDataJsonHex = String(body.clientDataJsonHex || "").trim().toLowerCase();
@@ -999,19 +1040,17 @@ const httpServer = http.createServer(async (req, res) => {
         return sendJson(res, 409, { ok: false, error: "Payment transaction already redeemed (anti-replay guard)" });
       }
 
-      // Verify on-chain Stellar Soroban Testnet settlement AND recipient binding
+      // Verify on-chain Stellar/Soroban settlement, recipient binding, AND exact amount >= 1.00 XLM
       const tx = await server.getTransaction(txHash);
       if (!tx || tx.status !== "SUCCESS") {
         return sendJson(res, 402, { ok: false, status: 402, error: `Transaction not confirmed on Stellar Testnet (status=${tx?.status || "NOT_FOUND"})` });
       }
-      const merchantRawPk = sponsorKp.rawPublicKey();
-      const envBuf = tx.envelopeXdr ? Buffer.from(tx.envelopeXdr.toXDR()) : Buffer.alloc(0);
-      const metaBuf = tx.resultMetaXdr ? Buffer.from(tx.resultMetaXdr.toXDR()) : Buffer.alloc(0);
-      if (!envBuf.includes(merchantRawPk) && !metaBuf.includes(merchantRawPk)) {
+      const paidStroops = verifyX402XlmPaymentStroops(tx, merchant);
+      if (paidStroops < REQUIRED_X402_STROOPS) {
         return sendJson(res, 402, {
           ok: false,
           status: 402,
-          error: `Transaction ${txHash.slice(0, 10)}… does not pay approved x402 merchant ${merchant}`,
+          error: `Transaction ${txHash.slice(0, 10)}… paid ${paidStroops.toString()} stroops to ${merchant}; required >= ${REQUIRED_X402_STROOPS.toString()} stroops (1.00 XLM)`,
         });
       }
 
@@ -1056,11 +1095,74 @@ const httpServer = http.createServer(async (req, res) => {
   }
 });
 
+function xlmAmountToStroops(amountStr) {
+  const s = String(amountStr || "").trim();
+  const m = s.match(/^(\d+)(?:\.(\d{1,7}))?$/);
+  if (!m) return 0n;
+  const whole = BigInt(m[1]);
+  const frac = BigInt((m[2] || "").padEnd(7, "0"));
+  return whole * 10_000_000n + frac;
+}
+
+function verifyX402XlmPaymentStroops(tx, merchantPub) {
+  let totalPaid = 0n;
+
+  // 1) Parse TransactionEnvelope XDR and verify classic native XLM payment operations to merchantPub
+  if (tx.envelopeXdr) {
+    try {
+      const parsed = TransactionBuilder.fromXDR(tx.envelopeXdr, NETWORK_PASSPHRASE);
+      const inner = parsed?.innerTransaction || parsed;
+      const txSource = inner?.source || "";
+      for (const op of inner?.operations || []) {
+        const opSource = op.source || txSource;
+        if (
+          op.type === "payment" &&
+          op.destination === merchantPub &&
+          opSource !== merchantPub &&
+          op.asset?.isNative?.()
+        ) {
+          totalPaid += xlmAmountToStroops(op.amount);
+        }
+      }
+    } catch {}
+  }
+
+  // 2) Verify authoritative native XLM SAC transfer events (e.g. Bell Wallet subcard_pay / send)
+  const eventGroups = tx.events?.contractEventsXdr || [];
+  for (const group of eventGroups) {
+    const list = Array.isArray(group) ? group : [group];
+    for (const ev of list) {
+      try {
+        if (ev?.type?.name !== "contract") continue;
+        const cidRaw = ev.contractId?.value ?? ev.contractId;
+        if (!cidRaw) continue;
+        const contractId = StrKey.encodeContract(Buffer.from(cidRaw));
+        if (contractId !== NATIVE_XLM_SAC_ID) continue;
+        const v0 = ev.body?.v0 ?? (typeof ev.body?.value === "function" ? ev.body.value() : ev.body?.value);
+        const topics = v0?.topics || [];
+        if (topics.length < 3) continue;
+        const eventName = scValToNative(topics[0]);
+        if (eventName !== "transfer") continue;
+        const fromAddr = scValToNative(topics[1]);
+        const toAddr = scValToNative(topics[2]);
+        if (toAddr !== merchantPub || fromAddr === merchantPub) continue;
+        const rawData = scValToNative(v0.data);
+        const amt = typeof rawData === "bigint"
+          ? rawData
+          : (rawData && typeof rawData === "object" && typeof rawData.amount === "bigint" ? rawData.amount : 0n);
+        if (amt > 0n) totalPaid += amt;
+      } catch {}
+    }
+  }
+
+  return totalPaid;
+}
+
 async function getOraclePrices() {
   if (oracleCache.data && Date.now() - oracleCache.ts < 30_000) return oracleCache.data;
   let xlmUsd = 0.285;
   let spreadBps = 12;
-  let source = "Stellar Horizon DEX + Reflector Price Guard";
+  let source = "Stellar Horizon DEX (fallback reference)";
   try {
     const u = "https://horizon.stellar.org/order_book?selling_asset_type=native&buying_asset_type=credit_alphanum4&buying_asset_code=USDC&buying_asset_issuer=GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN&limit=3";
     const r = await fetch(u, { signal: AbortSignal.timeout(4500) });
@@ -1071,22 +1173,67 @@ async function getOraclePrices() {
       if (bestBid > 0 && bestAsk > 0) {
         xlmUsd = Number(((bestBid + bestAsk) / 2).toFixed(5));
         spreadBps = Math.max(1, Math.round(((bestAsk - bestBid) / xlmUsd) * 10000));
-        source = "Live Stellar Horizon XLM/USDC Orderbook + Price Guard";
+        source = "Live Stellar Horizon XLM/USDC Orderbook";
       }
     }
   } catch {}
-  const usdcUsd = 1.0;
-  const eurcUsd = 1.085;
-  const depegAlert = Math.abs(usdcUsd - 1.0) > 0.015 || spreadBps > 450;
+
+  // Live USDC/USD peg check (CoinGecko -> Coinbase fallback; honest pegVerified flag)
+  let usdcUsd = null;
+  let eurcUsd = null;
+  let pegVerified = false;
+  let usdcSource = "unverified-fallback";
+  try {
+    const cg = await fetch(
+      "https://api.coingecko.com/api/v3/simple/price?ids=usd-coin,euro-coin&vs_currencies=usd",
+      { signal: AbortSignal.timeout(4000) },
+    );
+    if (cg.ok) {
+      const j = await cg.json();
+      const uVal = Number(j?.["usd-coin"]?.usd);
+      const eVal = Number(j?.["euro-coin"]?.usd);
+      if (Number.isFinite(uVal) && uVal > 0) {
+        usdcUsd = Number(uVal.toFixed(5));
+        pegVerified = true;
+        usdcSource = "CoinGecko Live USDC/USD";
+      }
+      if (Number.isFinite(eVal) && eVal > 0) {
+        eurcUsd = Number(eVal.toFixed(5));
+      }
+    }
+  } catch {}
+  if (!pegVerified) {
+    try {
+      const cb = await fetch("https://api.coinbase.com/v2/prices/USDC-USD/spot", {
+        signal: AbortSignal.timeout(4000),
+      });
+      if (cb.ok) {
+        const j = await cb.json();
+        const uVal = Number(j?.data?.amount);
+        if (Number.isFinite(uVal) && uVal > 0) {
+          usdcUsd = Number(uVal.toFixed(5));
+          pegVerified = true;
+          usdcSource = "Coinbase Live USDC/USD";
+        }
+      }
+    } catch {}
+  }
+
+  const effectiveUsdcUsd = usdcUsd ?? 1.0;
+  const effectiveEurcUsd = eurcUsd ?? 1.085;
+  const depegAlert = (pegVerified && Math.abs(effectiveUsdcUsd - 1.0) > 0.015) || spreadBps > 450;
+  const pegStatus = depegAlert ? "DEPEG_ALERT" : (pegVerified ? "HEALTHY" : "UNVERIFIED_REFERENCE");
   const data = {
     ok: true,
-    source,
+    source: pegVerified ? `${source} + ${usdcSource}` : source,
     updatedAt: new Date().toISOString(),
     xlmUsd,
-    usdcUsd,
-    eurcUsd,
+    usdcUsd: effectiveUsdcUsd,
+    eurcUsd: effectiveEurcUsd,
+    pegVerified,
+    usdcSource,
     spreadBps,
-    pegStatus: depegAlert ? "DEPEG_ALERT" : "HEALTHY",
+    pegStatus,
     recommendFastExit: depegAlert,
   };
   oracleCache = { ts: Date.now(), data };
