@@ -1,5 +1,6 @@
 import http from "node:http";
 import { randomBytes } from "node:crypto";
+import { lookup as dnsLookup } from "node:dns/promises";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
@@ -25,7 +26,7 @@ const DATA_DIR = process.env.DATA_DIR || path.resolve("./data");
 const POLL_INTERVAL_MS = Number(process.env.POLL_INTERVAL_MS || 60_000);
 const AUTO_EXTEND_INTERVAL_MS = Number(process.env.AUTO_EXTEND_INTERVAL_MS || 12 * 3600_000);
 const MAX_SPONSOR_PER_WALLET_DAY = Number(process.env.MAX_SPONSOR_PER_WALLET_DAY || 20);
-const FEE = "25000000";
+const FEE = "1000000";
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || "";
 const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || "";
@@ -44,6 +45,7 @@ const startedAt = Date.now();
 
 mkdirSync(DATA_DIR, { recursive: true });
 const KEY_FILE = path.join(DATA_DIR, "sponsor-key.json");
+const QUOTA_FILE = path.join(DATA_DIR, "quota.json");
 const WATCHED_FILE = path.join(DATA_DIR, "watched.json");
 const ALERTS_FILE = path.join(DATA_DIR, "alerts.json");
 const STATS_FILE = path.join(DATA_DIR, "stats.json");
@@ -56,6 +58,8 @@ let stats = { sponsoredCount: 0, autoExtendedCount: 0, x402PaidCalls: 0 };
 let watched = [];
 let alerts = [];
 let x402UsedTxs = [];
+// v4.0.1: hashes currently being verified (closes the check-then-await TOCTOU window).
+const x402InFlight = new Set();
 let oracleCache = { ts: 0, data: null };
 
 // Ephemeral RAM-only Mobile Passkey Bridge sessions (3-min TTL, public WebAuthn challenges/assertions only — zero private keys)
@@ -85,12 +89,50 @@ function allowRate(ip, bucket, maxHits, windowMs) {
 
 // Per-wallet 24h gas quota guard (prevents a single malicious contract from draining sponsor balance)
 const walletQuotaMap = new Map();
+let quotaPersistTimer = null;
+
+function quotaDay() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// v4.0.1: pruning NEVER wipes live counters (the old `size > 5000 -> clear()` reset every
+// wallet's quota and let a flood of junk walletIds drain the sponsor account).
+function pruneQuotaMap() {
+  const today = quotaDay();
+  for (const key of Array.from(walletQuotaMap.keys())) {
+    const day = key.slice(key.lastIndexOf(":") + 1);
+    if (day !== today) walletQuotaMap.delete(key);
+  }
+  if (walletQuotaMap.size > 20_000) {
+    let excess = walletQuotaMap.size - 20_000;
+    for (const key of Array.from(walletQuotaMap.keys())) {
+      if (excess <= 0) break;
+      walletQuotaMap.delete(key);
+      excess -= 1;
+    }
+  }
+}
+
+function scheduleQuotaPersist() {
+  if (quotaPersistTimer) return;
+  quotaPersistTimer = setTimeout(() => {
+    quotaPersistTimer = null;
+    try {
+      saveJson(QUOTA_FILE, Object.fromEntries(walletQuotaMap));
+    } catch {
+      /* quota is a safety net, never fail the request on write */
+    }
+  }, 2000);
+  if (typeof quotaPersistTimer.unref === "function") quotaPersistTimer.unref();
+}
+
 function allowWalletGasQuota(walletId) {
-  const dayKey = `${walletId}:${new Date().toISOString().slice(0, 10)}`;
+  pruneQuotaMap();
+  const dayKey = `${walletId}:${quotaDay()}`;
   const count = walletQuotaMap.get(dayKey) || 0;
   if (count >= MAX_SPONSOR_PER_WALLET_DAY) return false;
   walletQuotaMap.set(dayKey, count + 1);
-  if (walletQuotaMap.size > 5000) walletQuotaMap.clear();
+  scheduleQuotaPersist();
   return true;
 }
 
@@ -257,23 +299,59 @@ async function submitSponsored(vaultId, fnName, args) {
   });
 }
 
+function isPrivateHost(raw) {
+  const host = String(raw || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host) return true;
+  if (host === "localhost" || host.endsWith(".local") || host === "0.0.0.0") return true;
+  // decimal / octal IPv4 literals (e.g. 2130706433 or 0177.0.0.1)
+  if (/^[0-9]+$/.test(host)) return true;
+  if (/^0[0-7]*\./.test(host)) return true;
+  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const a = Number(v4[1]);
+    const b = Number(v4[2]);
+    if (a === 127 || a === 0 || a === 10) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (host.includes(":")) {
+    if (host.startsWith("::1") || host === "::" || host === "::ffff:127.0.0.1") return true;
+    if (/^f[cd]/.test(host)) return true; // fc00::/7 unique-local
+    if (/^fe/.test(host)) return true;  // fe80::/10 link-local
+    if (/^ff/.test(host)) return true;  // multicast
+    if (host.startsWith("::ffff:")) return isPrivateHost(host.slice(7));
+  }
+  return false;
+}
+
 function isSafeWebhookUrl(raw) {
   if (!raw) return false;
   try {
     const u = new URL(raw);
     if (u.protocol !== "https:") return false;
-    const h = u.hostname.toLowerCase();
-    if (
-      h === "localhost" ||
-      h.endsWith(".local") ||
-      h.startsWith("127.") ||
-      h.startsWith("10.") ||
-      h.startsWith("192.168.") ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
-      h === "169.254.169.254" ||
-      h === "::1"
-    ) {
-      return false;
+    return !isPrivateHost(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** v4.0.1: resolve DNS and validate EVERY answer (string-only hostname deny-lists are bypassable). */
+async function assertSafeUrl(raw) {
+  if (!isSafeWebhookUrl(raw)) return false;
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.replace(/^\[|\]$/g, "");
+    if (u.hostname.startsWith("[") || /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(host)) {
+      return true; // literal already validated above
+    }
+    const answers = await dnsLookup(host, { all: true, verbatim: true });
+    const list = Array.isArray(answers) ? answers : [answers];
+    if (!list.length) return false;
+    for (const a of list) {
+      if (isPrivateHost(String((a && a.address) || a || ""))) return false;
     }
     return true;
   } catch {
@@ -307,7 +385,13 @@ async function emitAlert(entry, severity, message) {
   }
 
   if (entry.webhookUrl && isSafeWebhookUrl(entry.webhookUrl)) {
-    fetch(entry.webhookUrl, {
+    let safe = false;
+    try {
+      safe = await assertSafeUrl(entry.webhookUrl);
+    } catch {
+      safe = false;
+    }
+    if (safe) fetch(entry.webhookUrl, {
       method: "POST",
       headers: { "content-type": "application/json", "user-agent": "BellVault-Watchdog/2.0" },
       body: JSON.stringify(alert),
@@ -457,9 +541,27 @@ async function readBody(req, maxBytes = 16_384) {
 }
 
 function clientIp(req) {
+  const sock = String((req.socket && req.socket.remoteAddress) || "");
   const xf = req.headers["x-forwarded-for"];
-  if (typeof xf === "string" && xf.length > 0) return xf.split(",")[0].trim();
-  return req.socket.remoteAddress || "unknown";
+  const xri = req.headers["x-real-ip"];
+  // v4.0.1: XFF is attacker-controlled unless the TCP peer is our own loopback nginx.
+  if (/^(127\.|::1$|::ffff:127\.)/.test(sock)) {
+    if (typeof xri === "string" && xri.trim()) return xri.split(",").pop().trim();
+    if (typeof xf === "string" && xf.trim()) {
+      // nginx uses $proxy_add_x_forwarded_for: the REAL client IP is the LAST entry.
+      return xf.split(",").pop().trim();
+    }
+  }
+  return sock || "unknown";
+}
+
+function pruneRateBuckets() {
+  const now = Date.now();
+  for (const [key, list] of rateBuckets.entries()) {
+    const live = (list || []).filter((t) => now - t < 5 * 60_000);
+    if (!live.length) rateBuckets.delete(key);
+    else if (live.length !== list.length) rateBuckets.set(key, live);
+  }
 }
 
 const httpServer = http.createServer(async (req, res) => {
@@ -492,7 +594,7 @@ const httpServer = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         service: "bell-vault-relayer",
-        version: "4.0.0",
+        version: "4.0.1",
         network: "testnet",
         sponsor: sponsorKp?.publicKey() || null,
         balanceXlm: sponsorBalanceXlm,
@@ -510,6 +612,9 @@ const httpServer = http.createServer(async (req, res) => {
 
     // Real Persistent On-Chain Transaction & Operation History from Stellar Horizon
     if (req.method === "GET" && url.pathname === "/api/history") {
+      if (!allowRate(ip, "history", 60, 5 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: "Rate limit exceeded." });
+      }
       const account = (url.searchParams.get("account") || "").trim();
       const limit = Math.min(25, Math.max(1, Number(url.searchParams.get("limit") || 15)));
       if (!/^G[A-Z2-7]{55}$/.test(account)) {
@@ -544,6 +649,9 @@ const httpServer = http.createServer(async (req, res) => {
 
     // SSRF-Safe Stellar SEP-2 Federation Address Resolver (name*domain.com -> G...)
     if (req.method === "GET" && url.pathname === "/api/federation") {
+      if (!allowRate(ip, "federation", 30, 5 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: "Rate limit exceeded." });
+      }
       const q = (url.searchParams.get("q") || "").trim();
       const m = q.match(/^([a-zA-Z0-9._-]{1,64})\*([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})$/);
       if (!m) {
@@ -551,14 +659,21 @@ const httpServer = http.createServer(async (req, res) => {
       }
       const domain = m[2].toLowerCase();
       const tomlUrl = `https://${domain}/.well-known/stellar.toml`;
-      if (!isSafeWebhookUrl(tomlUrl)) {
+      if (!isSafeWebhookUrl(tomlUrl) || !(await assertSafeUrl(tomlUrl))) {
         return sendJson(res, 400, { ok: false, error: "Blocked private/internal Federation domain" });
       }
       const tr = await fetch(tomlUrl, { redirect: "error", signal: AbortSignal.timeout(5000) });
       if (!tr.ok) return sendJson(res, 404, { ok: false, error: `Could not read ${domain} stellar.toml (${tr.status})` });
+      const declaredLen = Number(tr.headers.get("content-length") || 0);
+      if (declaredLen > 256_000) {
+        return sendJson(res, 400, { ok: false, error: "stellar.toml too large" });
+      }
       const toml = await tr.text();
+      if (toml.length > 256_000) {
+        return sendJson(res, 400, { ok: false, error: "stellar.toml too large" });
+      }
       const fm = toml.match(/FEDERATION_SERVER\s*=\s*"([^"]+)"/);
-      if (!fm || !isSafeWebhookUrl(fm[1])) {
+      if (!fm || !isSafeWebhookUrl(fm[1]) || !(await assertSafeUrl(fm[1]))) {
         return sendJson(res, 404, { ok: false, error: `${domain} does not advertise a public HTTPS FEDERATION_SERVER` });
       }
       const fedUrl = `${fm[1]}${fm[1].includes("?") ? "&" : "?"}q=${encodeURIComponent(q)}&type=name`;
@@ -666,6 +781,9 @@ const httpServer = http.createServer(async (req, res) => {
       if (!CONTRACT_RE.test(body.walletId || "")) {
         return sendJson(res, 400, { ok: false, error: "Invalid Bell Wallet contract ID" });
       }
+      if (!/^[0-9a-fA-F]{128}$/.test(String(body.sigHex || "").trim())) {
+        return sendJson(res, 400, { ok: false, error: "sigHex must be exactly 64 bytes (128 hex chars)" });
+      }
       if (!allowWalletGasQuota(body.walletId)) {
         return sendJson(res, 429, { ok: false, error: `Daily per-wallet gas quota (${MAX_SPONSOR_PER_WALLET_DAY} TX/day) reached` });
       }
@@ -772,10 +890,36 @@ const httpServer = http.createServer(async (req, res) => {
         return sendJson(res, 400, { ok: false, error: "Watchdog capacity reached (25 vaults max on testnet)" });
       }
       // Verify it's a live Bell Vault before registering
-      await readVaultStatus(vaultId);
+      const status = await readVaultStatus(vaultId);
 
       let entry = watched.find((w) => w.vaultId === vaultId);
       const label = String(body.label || `Vault ${vaultId.slice(0, 6)}…${vaultId.slice(-4)}`).slice(0, 48);
+      const existing = Boolean(entry);
+      if (webhookUrl) {
+        // v4.0.1: steering alert webhooks requires proof of vault ownership
+        // (previously anyone knowing a vaultId could redirect CRITICAL duress alerts).
+        const owner = String((status && status.owner) || "");
+        const ts = Number(body.ts || 0);
+        const sigHex = String(body.sigHex || "").trim().toLowerCase();
+        if (!ADDRESS_RE.test(owner) || !Number.isFinite(ts) || Math.abs(Date.now() - ts) > 10 * 60_000) {
+          return sendJson(res, 401, { ok: false, error: "Watchdog webhook registration requires owner proof (owner-signed ts within 10 min)" });
+        }
+        if (!/^[0-9a-f]{128}$/.test(sigHex)) {
+          return sendJson(res, 401, { ok: false, error: "Owner signature must be 64-byte Ed25519 hex" });
+        }
+        let sigOk = false;
+        try {
+          const ownerKp = Keypair.fromPublicKey(owner);
+          const msg = Buffer.from(`bell-watchdog-v1|${vaultId}|${webhookUrl}|${ts}`, "utf8");
+          sigOk = ownerKp.verify(msg, Buffer.from(sigHex, "hex"));
+        } catch {
+          sigOk = false;
+        }
+        if (!sigOk) {
+          return sendJson(res, 401, { ok: false, error: "Invalid owner signature — webhook unchanged" });
+        }
+      }
+
       if (!entry) {
         entry = {
           vaultId,
@@ -807,9 +951,9 @@ const httpServer = http.createServer(async (req, res) => {
         return sendJson(res, 429, { ok: false, error: "Rate limit exceeded. Try again shortly." });
       }
       prunePasskeySessions();
-      if (passkeyBridgeSessions.size > 200) {
-        const oldest = passkeyBridgeSessions.keys().next().value;
-        if (oldest) passkeyBridgeSessions.delete(oldest);
+      // v4.0.1: refuse new sessions instead of evicting a legitimate one (session-eviction DoS).
+      if (passkeyBridgeSessions.size >= 200) {
+        return sendJson(res, 429, { ok: false, error: "Passkey bridge busy — too many active sessions, retry shortly" });
       }
       const body = await readBody(req);
       const action = String(body.action || "").trim();
@@ -829,10 +973,12 @@ const httpServer = http.createServer(async (req, res) => {
       if (credIdHex && (!HEX_RE.test(credIdHex) || credIdHex.length > 512)) {
         return sendJson(res, 400, { ok: false, error: "Invalid credIdHex" });
       }
-      const sid = randomBytes(8).toString("hex");
+      const sid = randomBytes(16).toString("hex");
+      const creatorToken = randomBytes(32).toString("hex");
       const expiresAt = Date.now() + PASSKEY_BRIDGE_TTL_MS;
       const entry = {
         sid,
+        creatorToken,
         status: "pending",
         action,
         walletId,
@@ -847,12 +993,13 @@ const httpServer = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         sid,
+        creatorToken,
         expiresAt,
         url: `https://bell.astroteam.site/wallet/p.html?s=${sid}`,
       });
     }
 
-    const pkMatch = url.pathname.match(/^\/api\/passkey-bridge\/([0-9a-f]{16})(?:\/(complete|cancel))?$/);
+    const pkMatch = url.pathname.match(/^\/api\/passkey-bridge\/([0-9a-f]{32})(?:\/(complete|cancel))?$/);
     if (pkMatch) {
       const rateOk = req.method === "GET"
         ? allowRate(ip, "pkbridge-poll", 120, 60_000)
@@ -881,6 +1028,11 @@ const httpServer = http.createServer(async (req, res) => {
         });
       }
       if (req.method === "POST" && sub === "cancel") {
+        const body = await readBody(req).catch(() => ({}));
+        // v4.0.1: only the session creator (the extension holding the token) may cancel a session.
+        if (!entry.creatorToken || String(body.creatorToken || "") !== entry.creatorToken) {
+          return sendJson(res, 403, { ok: false, error: "Invalid passkey session creator token" });
+        }
         if (entry.status === "pending") entry.status = "rejected";
         return sendJson(res, 200, { ok: true, status: entry.status });
       }
@@ -901,7 +1053,12 @@ const httpServer = http.createServer(async (req, res) => {
           }
           const regResult = { pk65Hex, credIdHex, deviceLabel };
           const hasPop = body.authDataHex !== undefined || body.clientDataJsonHex !== undefined || body.sigHex !== undefined;
-          if (hasPop) {
+          // v4.0.1: Proof-of-Possession is mandatory — a bare key upload would let anyone
+          // register a passkey they do not control.
+          if (!hasPop) {
+            return sendJson(res, 400, { ok: false, error: "Passkey registration requires a WebAuthn Proof-of-Possession assertion" });
+          }
+          {
             const authDataHex = String(body.authDataHex || "").trim().toLowerCase();
             const clientDataJsonHex = String(body.clientDataJsonHex || "").trim().toLowerCase();
             const sigHex = String(body.sigHex || "").trim().toLowerCase();
@@ -1036,26 +1193,32 @@ const httpServer = http.createServer(async (req, res) => {
       if (!/^[0-9a-f]{64}$/.test(txHash)) {
         return sendJson(res, 400, { ok: false, error: "Invalid X-Payment-Tx hash (must be 64 hex chars)" });
       }
-      if (x402UsedTxs.includes(txHash)) {
+      if (x402UsedTxs.includes(txHash) || x402InFlight.has(txHash)) {
         return sendJson(res, 409, { ok: false, error: "Payment transaction already redeemed (anti-replay guard)" });
       }
+      x402InFlight.add(txHash);
+      const x402Fail = (code, payload) => {
+        x402InFlight.delete(txHash);
+        return sendJson(res, code, payload);
+      };
 
       // Verify on-chain Stellar/Soroban settlement, recipient binding, AND exact amount >= 1.00 XLM
       const tx = await server.getTransaction(txHash);
       if (!tx || tx.status !== "SUCCESS") {
-        return sendJson(res, 402, { ok: false, status: 402, error: `Transaction not confirmed on Stellar Testnet (status=${tx?.status || "NOT_FOUND"})` });
+        return x402Fail(402, { ok: false, status: 402, error: `Transaction not confirmed on Stellar Testnet (status=${tx?.status || "NOT_FOUND"})` });
       }
       const paidStroops = verifyX402XlmPaymentStroops(tx, merchant);
       if (paidStroops < REQUIRED_X402_STROOPS) {
-        return sendJson(res, 402, {
+        return x402Fail(402, {
           ok: false,
           status: 402,
           error: `Transaction ${txHash.slice(0, 10)}… paid ${paidStroops.toString()} stroops to ${merchant}; required >= ${REQUIRED_X402_STROOPS.toString()} stroops (1.00 XLM)`,
         });
       }
 
+      x402InFlight.delete(txHash);
       x402UsedTxs.unshift(txHash);
-      if (x402UsedTxs.length > 500) x402UsedTxs = x402UsedTxs.slice(0, 500);
+      // v4.0.1: every redeemed hash is persisted forever (the old 500-entry slice allowed replay).
       saveJson(X402_FILE, x402UsedTxs);
       stats.x402PaidCalls = (stats.x402PaidCalls || 0) + 1;
       saveJson(STATS_FILE, stats);
@@ -1245,6 +1408,18 @@ async function boot() {
   watched = loadJson(WATCHED_FILE, []);
   alerts = loadJson(ALERTS_FILE, []);
   x402UsedTxs = loadJson(X402_FILE, []);
+  // v4.0.1: durable per-wallet gas quota + periodic in-memory limiter pruning.
+  try {
+    const storedQuota = loadJson(QUOTA_FILE, {});
+    for (const [k, v] of Object.entries(storedQuota || {})) {
+      if (Number.isFinite(Number(v))) walletQuotaMap.set(k, Number(v));
+    }
+  } catch {
+    /* corrupt quota file is non-fatal */
+  }
+  pruneQuotaMap();
+  const pruneTimer = setInterval(pruneRateBuckets, 60_000);
+  if (typeof pruneTimer.unref === "function") pruneTimer.unref();
 
   const defaultId = detectDefaultVaultId();
   if (defaultId && !watched.some((w) => w.vaultId === defaultId)) {
