@@ -3,138 +3,124 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Bell Vault &amp; Bell Wallet v4.2.0 — Post-Quantum Custody on Stellar Protocol 30</title>
-  <meta name="description" content="Bell Wallet v4.2.0 (Standard G… + Quantum Vault C…) and Bell Vault Protocol 30: post-quantum ML-DSA-44 custody, 2-of-3 governance, gasless WebAuthn Passkey check-ins, and Merkle inheritance on Stellar.">
+  <title>Bell Vault v2.0 &amp; Bell Wallet v4.2 — Post-Quantum Custody on Stellar Protocol 30</title>
+  <meta name="description" content="Bell Vault v2.0.0 and Bell Wallet v4.2.0: post-quantum ML-DSA-44 custody, 2-of-3 governance with guardian_epoch, RP-pinned WebAuthn Passkeys, delta-checked yield, and private Merkle inheritance on Stellar Protocol 30.">
   <link rel="canonical" href="https://bell.astroteam.site/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Bell Wallet v4.2.0 &amp; Bell Vault — Post-Quantum Custody on Stellar">
-  <meta property="og:description" content="Standard (G…) wallet + opt-in Quantum Vault (C…) enforcing FIPS 204 ML-DSA-44, anti-phishing caps, and gasless Passkey check-ins on Stellar Protocol 30.">
+  <meta property="og:title" content="Bell Vault v2.0 &amp; Bell Wallet v4.2 — Post-Quantum Custody on Stellar">
+  <meta property="og:description" content="Institutional 2-of-3 ML-DSA-44 custody, gasless RP-pinned Passkeys, and Merkle inheritance paired with Bell Wallet Standard (G…) and Quantum Vault (C…).">
   <meta property="og:url" content="https://bell.astroteam.site/">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Bell Wallet v4.2.0 &amp; Bell Vault">
+  <meta name="twitter:title" content="Bell Vault v2.0 &amp; Bell Wallet v4.2">
   <meta name="twitter:description" content="Post-quantum ML-DSA-44 custody on Stellar Protocol 30 — live on Testnet.">
   <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
-  <link rel="stylesheet" href="./styles.css?v=2.0.0">
+  <link rel="stylesheet" href="./tokens.css?v=2.1.0">
+  <link rel="stylesheet" href="./styles.css?v=2.1.0">
 </head>
 <body>
-  <header class="top">
-    <div class="wrap bar">
-      <a class="mark" href="#top">
-        <img src="./assets/logo.svg" alt="Bell Vault logo" width="34" height="34">
+  <header class="nav-wrap" id="site-nav">
+    <div class="nav-pill">
+      <a class="brand" href="#top">
+        <img src="./assets/logo.svg" alt="Bell Vault" width="26" height="26">
         <span>Bell <b>Vault</b></span>
+        <span class="ver-chip mono">v2.0</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
-        <a href="#architecture" data-i18n="nav_arch">Features</a>
+        <a href="#architecture" data-i18n="nav_arch">Architecture</a>
         <a href="#solutions" data-i18n="nav_solutions">Security</a>
         <a href="#simulator" data-i18n="nav_sim">Simulator</a>
-        <a href="#live" data-i18n="nav_live">Live Studio</a>
-        <a href="/wallet/" style="color:#7dd3fc;">Bell Wallet v4.2 ↗</a>
-        <a href="/wallet/app/">Web App ↗</a>
-        <a href="/wallet/downloads/bell-wallet-extension-v4.2.0-cws.zip" download>Extension</a>
+        <a href="#live" data-i18n="nav_live">Live Console</a>
+        <a href="/wallet/" class="nav-accent" data-i18n="nav_wallet">Bell Wallet v4.2 ↗</a>
       </nav>
-      <div style="display:flex;align-items:center;gap:8px;">
-        <button type="button" class="btn ghost sm" id="btn-bell-ext" style="white-space:nowrap;">Connect Bell Wallet</button>
-        <div class="lang-toggle" role="group" aria-label="Language">
+      <div class="nav-right">
+        <button type="button" class="btn ghost sm nav-ext-btn" id="btn-bell-ext">Connect Bell Wallet</button>
+        <div class="lang-pill" role="group" aria-label="Language">
           <button type="button" class="lang-btn active" data-lang="en">EN</button>
           <button type="button" class="lang-btn" data-lang="vi">VI</button>
         </div>
+        <a class="btn primary nav-cta" href="/wallet/app/" data-i18n="cta_webapp_short">Web App</a>
       </div>
     </div>
   </header>
 
   <main id="top">
-    <!-- Clean Mobile-First Hero (No heavy slide images) -->
+    <!-- 1. Calm Centered Hero (Bell Wallet Design System) -->
     <section class="hero">
-      <div class="wrap hero-grid">
-        <div>
-          <span class="pill"><span class="dot"></span> Stellar Protocol 30 · CAP-87 · SEP-55</span>
-          <h1 data-i18n-html="hero_title">Post-Quantum Custody &amp; <span class="accent">Private Inheritance</span></h1>
-          <p class="hero-sub" data-i18n="hero_sub">
-            Daily spending stays inside a fixed budget window. High-value moves require native ML-DSA-44 verification, 2-of-3 governance with timelock, and gasless WebAuthn Passkey check-ins.
-          </p>
-          <div class="hero-actions">
-            <a class="btn" href="/wallet/app/">Open Web App v4.2</a>
-            <a class="btn ghost" href="/wallet/downloads/bell-wallet-extension-v4.2.0-cws.zip" download>Download Extension</a>
-            <a class="btn ghost" href="#live" data-open-tab="studio" data-i18n="cta_studio">Launch Interactive Vault</a>
-            <button type="button" class="btn ghost" id="btn-bell-ext-sign" style="display:none;">Verify PQ Sign (Bell Wallet)</button>
-          </div>
-          <p class="mono" style="margin:12px 0 0;font-size:11.5px;color:#94a3b8;">
-            Live v4.2.0 reference vault:
-            <a href="https://stellar.expert/explorer/testnet/contract/CDUC2GFLDAUHLWMJXWR5AQOO5W2EOWYXVT2Q5CJMAX37OLFJG4ABUPAJ" target="_blank" rel="noreferrer" style="color:#7dd3fc;">CDUC2GFL…UPAJ ↗</a>
-            · yield:
-            <a href="https://stellar.expert/explorer/testnet/contract/CABF2DFZHXGYXIOF26FLN2GCP72RIOP45LV2YO54KKQLKIQRO4WEVFLA" target="_blank" rel="noreferrer" style="color:#7dd3fc;">CABF2DFZ…VFLA ↗</a>
-            · wasm <code>764807a1…</code> (v4.0.1)
-          </p>
-          <p id="bell-ext-banner" class="mono" style="margin:10px 0 0;font-size:12px;color:#7dd3fc;display:none;"></p>
+      <div class="wrap hero-inner">
+        <div class="hero-kicker">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span data-i18n="hero_kicker">Bell Vault v2.0.0 · Bell Wallet v4.2.0 · Stellar Protocol 30</span>
         </div>
 
-        <aside class="hero-card" aria-label="Vault Architecture Summary">
-          <div class="hero-card-head">
-            <span data-i18n="hc_title">Protocol 30 Live Stack</span>
-            <span class="mono">v2.0.0 · CAP-46</span>
-          </div>
-          <div class="hero-pillars">
-            <div class="pillar">
-              <strong>ML-DSA-44 + CAP-46</strong>
-              <span data-i18n="hp1">Native CAP-87 &amp; __check_auth</span>
-            </div>
-            <div class="pillar">
-              <strong>2-of-3 PQ Queue</strong>
-              <span data-i18n="hp2">1 PQ sig/TX + timelock</span>
-            </div>
-            <div class="pillar">
-              <strong>Gasless Passkey</strong>
-              <span data-i18n="hp3">0 XLM WebAuthn Relayer</span>
-            </div>
-            <div class="pillar">
-              <strong>AI Agent &amp; Drip</strong>
-              <span data-i18n="hp4">x402 limits · N-token Merkle</span>
-            </div>
-          </div>
-          <div class="hero-contract-box">
-            <div class="hero-contract-id">
-              <span>Testnet:</span>
-              <strong id="hero-contract">CB2ICNRX…YR76</strong>
-              <button type="button" class="btn ghost sm icon-only" id="copy-hero-contract">Copy</button>
-            </div>
-            <div class="hero-quick-links">
-              <a id="hero-expert" href="https://stellar.expert/explorer/testnet/contract/CB2ICNRXBFIIHH3QWR2SFX2FLGBNZOQI2SRTMSJEMWY3GV7AC426YR76" target="_blank" rel="noreferrer">Explorer ↗</a>
-              <a href="https://github.com/JustinX2016/bell-vault/actions/runs/51714493776" target="_blank" rel="noreferrer">SEP-55 ↗</a>
-              <a href="https://github.com/JustinX2016/bell-vault" target="_blank" rel="noreferrer">GitHub ↗</a>
-            </div>
-          </div>
-        </aside>
-      </div>
-    </section>
+        <h1>
+          <span data-i18n="hero_h1_a">Post-Quantum Custody &amp;</span><br>
+          <span data-i18n="hero_h1_b">Private Inheritance.</span>
+        </h1>
 
-    <!-- Verified Metrics -->
-    <section class="metrics" aria-label="Verified Metrics">
-      <div class="wrap metrics-grid">
-        <div class="metric">
-          <div class="metric-val">41,329<span>B</span></div>
-          <div class="metric-lbl" data-i18n="m1">Optimized Wasm · 35 functions (CAP-46)</div>
+        <p class="hero-sub" data-i18n="hero_sub">
+          Daily budgets, FIPS 204 ML-DSA-44 2-of-3 governance, RP-pinned WebAuthn Passkeys, and Merkle inheritance — paired natively with Bell Wallet Standard (G…) and Quantum Vault (C…).
+        </p>
+
+        <div class="hero-ctas">
+          <a class="btn primary lg" href="#live" data-open-tab="studio" data-i18n="cta_studio">Launch Live Studio</a>
+          <a class="btn secondary lg" href="/wallet/app/" data-i18n="cta_webapp">Open Bell Wallet App ↗</a>
+          <a class="btn ghost lg" href="/wallet/downloads/bell-wallet-extension-v4.2.0-cws.zip" download data-i18n="cta_ext">Extension v4.2</a>
+          <button type="button" class="btn ghost sm" id="btn-bell-ext-sign" style="display:none;">Verify PQ Sign (Bell Wallet)</button>
         </div>
-        <div class="metric">
-          <div class="metric-val">35 / 35<span>pass</span></div>
-          <div class="metric-lbl" data-i18n="m2">Rust + 12,000 property fuzz assertions</div>
+
+        <p id="bell-ext-banner" class="ext-banner mono" style="display:none;"></p>
+
+        <!-- On-Chain Reference Trust Strip -->
+        <div class="hero-trust">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span data-i18n="trust_lbl">Vault v2.0.0 Testnet</span>
+          <span class="dot-sep">·</span>
+          <a id="hero-expert" href="https://stellar.expert/explorer/testnet/contract/CB2ICNRXBFIIHH3QWR2SFX2FLGBNZOQI2SRTMSJEMWY3GV7AC426YR76" target="_blank" rel="noreferrer">
+            <strong id="hero-contract" class="mono">CB2ICNRX…YR76</strong>
+          </a>
+          <button type="button" class="trust-copy" id="copy-hero-contract" aria-label="Copy contract ID">Copy</button>
+          <span class="dot-sep sep-wasm">·</span>
+          <span class="trust-wasm mono">wasm 309c83fd</span>
         </div>
-        <div class="metric">
-          <div class="metric-val">0 XLM<span>gas</span></div>
-          <div class="metric-lbl" data-i18n="m3">Gasless Passkey Relayer + 24/7 Watchdog</div>
-        </div>
-        <div class="metric">
-          <div class="metric-val">SEP-55<span>ok</span></div>
-          <div class="metric-lbl" data-i18n="m4">Signed GitHub provenance build</div>
+
+        <p class="hero-cross mono">
+          <span data-i18n="cross_wallet">Bell Wallet v4.2.0:</span>
+          <a href="https://stellar.expert/explorer/testnet/contract/CDUC2GFLDAUHLWMJXWR5AQOO5W2EOWYXVT2Q5CJMAX37OLFJG4ABUPAJ" target="_blank" rel="noreferrer">CDUC2GFL…UPAJ ↗</a>
+          <span class="dot-sep">·</span>
+          <span data-i18n="cross_yield">Yield Pool:</span>
+          <a href="https://stellar.expert/explorer/testnet/contract/CABF2DFZHXGYXIOF26FLN2GCP72RIOP45LV2YO54KKQLKIQRO4WEVFLA" target="_blank" rel="noreferrer">CABF2DFZ…VFLA ↗</a>
+        </p>
+
+        <!-- Borderless 4-Column Hairline Telemetry -->
+        <div class="telemetry-row" aria-label="Verified Protocol 30 Metrics">
+          <div class="tel-item">
+            <span class="tel-lbl" data-i18n="m1">35 functions · CAP-46 Smart Account</span>
+            <div class="tel-val tabular"><span>43,240 B</span><span class="tel-status is-info">WASM</span></div>
+          </div>
+          <div class="tel-item">
+            <span class="tel-lbl" data-i18n="m2">Rust, Fuzz, WebAuthn &amp; Epoch tests</span>
+            <div class="tel-val tabular"><span>39 / 39</span><span class="tel-status is-ok">PASS</span></div>
+          </div>
+          <div class="tel-item">
+            <span class="tel-lbl" data-i18n="m3">Sponsored Passkey Relayer + Watchdog</span>
+            <div class="tel-val tabular"><span>0 XLM</span><span class="tel-status is-ok">GAS</span></div>
+          </div>
+          <div class="tel-item">
+            <span class="tel-lbl" data-i18n="m4">Bell Vault + Bell Wallet on Testnet</span>
+            <div class="tel-val tabular"><span>v2.0 · v4.2</span><span class="tel-status is-ok">LIVE</span></div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- Detailed Feature Blueprints (Core Visual Showcase) -->
-    <section id="architecture" class="section reveal">
+    <!-- 2. Architecture Blueprints -->
+    <section id="architecture" class="sec">
       <div class="wrap">
-        <p class="kicker" data-i18n="bp_kicker">Feature Blueprints</p>
-        <h2 data-i18n="bp_title">See exactly how each defense layer works.</h2>
-        <p class="section-lede" data-i18n="bp_lede">Switch between our three core on-chain mechanisms — every byte layout and invariant matches the deployed Soroban contract.</p>
+        <div class="sec-head">
+          <span class="eyebrow" data-i18n="bp_kicker">Architecture Blueprints</span>
+          <h2 data-i18n="bp_title">See exactly how each defense layer works.</h2>
+          <p class="sec-lead" data-i18n="bp_lede">Three core on-chain mechanisms — every byte layout and invariant matches the deployed Soroban contract.</p>
+        </div>
 
         <div class="blueprint-tabs" role="tablist" aria-label="Feature Blueprints">
           <button type="button" class="blueprint-tab active" role="tab" data-bp="0" data-i18n="bp_t1">01 · Post-Quantum Custody</button>
@@ -154,10 +140,10 @@
               <ul class="blueprint-points">
                 <li data-i18n="bp0_b1">Fixed spending epoch: calling check_in() never resets spent allowance.</li>
                 <li data-i18n="bp0_b2">Every PQ signature binds network_id + vault_strkey + action + nonce (bell-vault-v2).</li>
-                <li data-i18n="bp0_b3">Gasless WebAuthn Passkey check-in verified natively with secp256r1_verify.</li>
+                <li data-i18n="bp0_b3">RP-pinned WebAuthn Passkeys enforce UP+UV flags and reject crossOrigin.</li>
               </ul>
             </div>
-            <div><a class="btn primary-blue sm" href="#live" data-open-tab="studio" data-i18n="cta_studio">Launch Interactive Vault</a></div>
+            <div><a class="btn primary sm" href="#live" data-open-tab="studio" data-i18n="cta_studio">Launch Live Studio</a></div>
           </div>
         </div>
 
@@ -169,14 +155,14 @@
           <div class="blueprint-info">
             <div>
               <h3 data-i18n="bp1_h">2-of-3 Quorum at 1 PQ Sig / TX</h3>
-              <p data-i18n="bp1_p">Designed for Soroban’s transaction budget: each guardian signs in their own transaction through a persistent on-chain proposal queue.</p>
+              <p data-i18n="bp1_p">Designed for Soroban's transaction budget: each guardian signs in their own transaction through a persistent on-chain proposal queue.</p>
               <ul class="blueprint-points">
-                <li data-i18n="bp1_b1">Direct single-sig calls automatically revert once threshold ≥ 2.</li>
-                <li data-i18n="bp1_b2">Bitmask tracking blocks duplicate approval by the same guardian.</li>
-                <li data-i18n="bp1_b3">Sensitive key rotations enforce a mandatory rotation_timelock delay.</li>
+                <li data-i18n="bp1_b1">Duplicate guardian keys are rejected and single-sig calls revert when threshold ≥ 2.</li>
+                <li data-i18n="bp1_b2">Bitmask tracking blocks duplicate approvals; rotation bumps guardian_epoch.</li>
+                <li data-i18n="bp1_b3">Stale proposals from prior epochs are rejected at both approve_pq and execute_pq.</li>
               </ul>
             </div>
-            <div><a class="btn primary-blue sm" href="https://github.com/JustinX2016/bell-vault/blob/main/contracts/bell_vault/src/lib.rs" target="_blank" rel="noreferrer" data-i18n="bp_code">View Contract Code ↗</a></div>
+            <div><a class="btn secondary sm" href="https://github.com/JustinX2016/bell-vault/blob/main/contracts/bell_vault/src/lib.rs" target="_blank" rel="noreferrer" data-i18n="bp_code">View Contract Code ↗</a></div>
           </div>
         </div>
 
@@ -191,95 +177,62 @@
               <p data-i18n="bp2_p">Only a 32-byte SHA-256 root sits on-chain before recovery. When claimed, both BELL/USDC and native XLM vest linearly with remainder math.</p>
               <ul class="blueprint-points">
                 <li data-i18n="bp2_b1">Unclaimed heirs remain completely absent from ledger state.</li>
-                <li data-i18n="bp2_b2">First claim snapshots both vault assets; persistent storage auto-extends TTL.</li>
-                <li data-i18n="bp2_b3">Emergency ML-DSA-44 abort() bumps generation and freezes unpaid drip.</li>
+                <li data-i18n="bp2_b2">First claim snapshots both vault assets; persistent storage auto-extends TTL (30→120d).</li>
+                <li data-i18n="bp2_b3">Yield unwind locks YieldAsset in Claimable phase and checks recall_delta.</li>
               </ul>
             </div>
-            <div><a class="btn primary-blue sm" href="#live" data-open-tab="merkle" data-i18n="cta_merkle">Open Merkle Builder</a></div>
+            <div><a class="btn secondary sm" href="#live" data-open-tab="merkle" data-i18n="cta_merkle">Open Merkle Builder</a></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- 3-Step Overview -->
-    <section id="how" class="section alt reveal">
+    <!-- 3. Hardened Security Model (v2.0 + v4.2) -->
+    <section id="solutions" class="sec">
       <div class="wrap">
-        <p class="kicker" data-i18n="how_kicker">Simple Overview</p>
-        <h2 data-i18n="how_title">Three steps to protect long-term crypto.</h2>
-        <div class="grid-3" style="margin-top:20px;">
+        <div class="sec-head">
+          <span class="eyebrow" data-i18n="sol_kicker">Hardened Security Model</span>
+          <h2 data-i18n="sol_title">Four real risks, fixed inside the contract.</h2>
+        </div>
+        <div class="grid-2">
           <article class="card">
-            <span class="step-num">01</span>
-            <h3 data-i18n="h1_t">Deposit &amp; Set Rules</h3>
-            <p data-i18n="h1_d">Put primary tokens and XLM into the vault. Set a fixed spending cap, check-in schedule, and optional P-256 Passkey.</p>
+            <span class="threat-label" data-i18n="t1_tag">Hot Key &amp; Yield Safety</span>
+            <h3 data-i18n="t1_title">Fixed-Window Budget &amp; Delta-Checked Yield</h3>
+            <p class="card-copy" data-i18n="t1_fix">check_in() never resets spent allowance. yield_deposit invokes the adapter ledger directly and verifies exact deposit_delta / recall_delta.</p>
           </article>
           <article class="card">
-            <span class="step-num">02</span>
-            <h3 data-i18n="h2_t">Spend Small, Guard Big</h3>
-            <p data-i18n="h2_d">Your daily key handles small transfers inside a fixed window. Large moves or rotations need ML-DSA-44 approval.</p>
+            <span class="threat-label" data-i18n="t2_tag">Quantum &amp; Phishing</span>
+            <h3 data-i18n="t2_title">ML-DSA-44 &amp; WebAuthn RP Pinning</h3>
+            <p class="card-copy" data-i18n="t2_fix">CAP-87 signatures bind network_id, contract ID, and nonce. WebAuthn enforces UP+UV flags, pins rpIdHash + origin, and blocks crossOrigin.</p>
           </article>
           <article class="card">
-            <span class="step-num">03</span>
-            <h3 data-i18n="h3_t">Recover Safely</h3>
-            <p data-i18n="h3_d">Miss a check-in and a veto window opens first. If silence continues, heirs claim privately via Merkle proof and stream both tokens.</p>
+            <span class="threat-label" data-i18n="t3_tag">Governance Takeover</span>
+            <h3 data-i18n="t3_title">2-of-3 Queue &amp; Guardian Epoch</h3>
+            <p class="card-copy" data-i18n="t3_fix">Enforces 1 PQ sig/TX, rejects duplicate guardian keys and zero timelock, and bumps guardian_epoch to invalidate stale recovery proposals.</p>
+          </article>
+          <article class="card">
+            <span class="threat-label" data-i18n="t4_tag">Archival &amp; Custody Bridge</span>
+            <h3 data-i18n="t4_title">Merkle Drip &amp; Bell Wallet v4.2</h3>
+            <p class="card-copy" data-i18n="t4_fix">32-byte hidden heir root, persistent TTL auto-extension, dual-asset drip, and 1-click bridge to Bell Wallet Standard (G…) and Quantum Vault (C…).</p>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- Threat -> Fix Matrix -->
-    <section id="solutions" class="section reveal">
+    <!-- 4. Interactive Phase Simulator -->
+    <section id="simulator" class="sec">
       <div class="wrap">
-        <p class="kicker" data-i18n="sol_kicker">Why It Matters</p>
-        <h2 data-i18n="sol_title">Four real risks, fixed inside the contract.</h2>
-        <div class="grid-2" style="margin-top:20px;">
-          <article class="card">
-            <span class="threat-label" data-i18n="t1_tag">Hot Key Leak</span>
-            <h3 data-i18n="t1_title">Daily key loops check-in to drain all funds</h3>
-            <div class="fix-line">
-              <span class="fix-tag" data-i18n="fix_1">Fixed-Window Budget</span>
-              <span data-i18n="t1_fix">Checking in only restarts the liveness clock — it never resets your spending limit.</span>
-            </div>
-          </article>
-          <article class="card">
-            <span class="threat-label" data-i18n="t2_tag">Quantum &amp; Replay</span>
-            <h3 data-i18n="t2_title">Classic keys age; signatures replay across vaults</h3>
-            <div class="fix-line">
-              <span class="fix-tag" data-i18n="fix_2">CAP-87 + bell-vault-v2</span>
-              <span data-i18n="t2_fix">ML-DSA-44 host verification binds every signature to network_id, contract address, and nonce.</span>
-            </div>
-          </article>
-          <article class="card">
-            <span class="threat-label" data-i18n="t3_tag">Single Cold Key</span>
-            <h3 data-i18n="t3_title">One compromised guardian replaces the key instantly</h3>
-            <div class="fix-line">
-              <span class="fix-tag" data-i18n="fix_3">2-of-3 Queue + Timelock</span>
-              <span data-i18n="t3_fix">Proposals verify one PQ signature per transaction, require threshold approvals, and wait out the timelock.</span>
-            </div>
-          </article>
-          <article class="card">
-            <span class="threat-label" data-i18n="t4_tag">Archival &amp; Trapped XLM</span>
-            <h3 data-i18n="t4_title">Quiet vaults expire or leave XLM stuck</h3>
-            <div class="fix-line">
-              <span class="fix-tag" data-i18n="fix_4">Persistent TTL + Dual Drip</span>
-              <span data-i18n="t4_fix">Heirs and proposals live in persistent storage (30→120d TTL). Claiming snapshots and drips both tokens.</span>
-            </div>
-          </article>
+        <div class="sec-head">
+          <span class="eyebrow" data-i18n="sim_kicker">Interactive Simulator</span>
+          <h2 data-i18n="sim_title">Slide the clock to watch permissions change.</h2>
+          <p class="sec-lead" data-i18n="sim_lede">Testnet demo windows: Check-in 12 · Veto 12 · Drip 24 ledgers (production uses months or years).</p>
         </div>
-      </div>
-    </section>
-
-    <!-- Interactive Phase Simulator -->
-    <section id="simulator" class="section alt reveal">
-      <div class="wrap">
-        <p class="kicker" data-i18n="sim_kicker">Interactive Demo</p>
-        <h2 data-i18n="sim_title">Slide the clock to watch permissions change.</h2>
-        <p class="section-lede" data-i18n="sim_lede">Testnet demo windows: Check-in 12 · Veto 12 · Drip 24 ledgers (production uses months or years).</p>
 
         <div class="sim-shell">
           <div class="sim-top">
-            <div>
+            <div class="sim-status-line">
               <span class="phase-badge phase-Active" id="sim-phase-badge">Active</span>
-              <span class="mono" style="margin-left:8px; color:var(--muted); font-size:12.5px;" id="sim-ledger-lbl">L + 0 ledgers (~0s)</span>
+              <span class="mono sim-ledger" id="sim-ledger-lbl">L + 0 ledgers (~0s)</span>
             </div>
             <div class="sim-jumps">
               <button type="button" class="sim-jump active" data-sim="0">Active</button>
@@ -292,7 +245,7 @@
 
           <div class="slider-wrap">
             <input type="range" id="sim-slider" min="0" max="48" value="0" aria-label="Ledgers elapsed">
-            <div class="slider-ticks">
+            <div class="slider-ticks mono">
               <span>L+0</span><span>L+12 Veto</span><span>L+24 Claim</span><span>L+36 50%</span><span>L+48</span>
             </div>
           </div>
@@ -312,14 +265,14 @@
             </div>
 
             <div class="drip-panel">
-              <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.1em; color:var(--cyan); font-weight:700;" data-i18n="sim_drip_title">60% Heir Payout Preview</div>
-              <p class="kpi-sub" id="sim-explain" style="margin-top:8px;"></p>
+              <div class="drip-kicker" data-i18n="sim_drip_title">60% Heir Payout Preview</div>
+              <p class="kpi-sub" id="sim-explain"></p>
               <div class="drip-bar-group">
-                <div class="drip-row-head"><span>BELL</span><strong id="sim-bell">0 / 48.6 BELL</strong></div>
+                <div class="drip-row-head"><span>BELL</span><strong class="tabular" id="sim-bell">0 / 48.6 BELL</strong></div>
                 <div class="progress"><span id="sim-bell-bar"></span></div>
               </div>
               <div class="drip-bar-group">
-                <div class="drip-row-head"><span>XLM</span><strong id="sim-xlm">0 / 12 XLM</strong></div>
+                <div class="drip-row-head"><span>XLM</span><strong class="tabular" id="sim-xlm">0 / 12 XLM</strong></div>
                 <div class="progress ok"><span id="sim-xlm-bar"></span></div>
               </div>
             </div>
@@ -328,58 +281,22 @@
       </div>
     </section>
 
-    <!-- Use Cases -->
-    <section id="usecases" class="section reveal">
+    <!-- 5. Live Testnet Console & Studio (All 6 Tabs & 105 JS IDs Preserved) -->
+    <section id="live" class="sec">
       <div class="wrap">
-        <p class="kicker" data-i18n="use_kicker">Where It Fits</p>
-        <h2 data-i18n="use_title">Practical for teams and families.</h2>
-        <div class="grid-4" style="margin-top:20px;">
-          <article class="card">
-            <div class="use-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18M5 10v8M9 10v8M15 10v8M19 10v8M2 18h20M12 3l9 5H3l9-5Z"/></svg>
-            </div>
-            <h3 data-i18n="u1_t">DAO Treasury</h3>
-            <p data-i18n="u1_d">Ops spend daily allowance. Reserves stay behind 2-of-3 ML-DSA-44.</p>
-          </article>
-          <article class="card">
-            <div class="use-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3.5V12c0 4.6-3.2 7.8-8 9-4.8-1.2-8-4.4-8-9V6.5L12 3Z"/><path d="M9.5 12.2l1.8 1.8 3.7-4"/></svg>
-            </div>
-            <h3 data-i18n="u2_t">Family Estate</h3>
-            <p data-i18n="u2_d">Keep heir shares private until claim, paid out steadily over time.</p>
-          </article>
-          <article class="card">
-            <div class="use-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>
-            </div>
-            <h3 data-i18n="u3_t">Founder Backup</h3>
-            <p data-i18n="u3_d">Protect startup funds from single-key loss with a safe veto window.</p>
-          </article>
-          <article class="card">
-            <div class="use-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M18 5l2 2"/></svg>
-            </div>
-            <h3 data-i18n="u4_t">Passkey Check-In</h3>
-            <p data-i18n="u4_d">Sponsor gasless P-256 check-ins from any modern device.</p>
-          </article>
+        <div class="sec-head">
+          <span class="eyebrow" data-i18n="live_kicker">Live Studio &amp; Console</span>
+          <h2 data-i18n="live_title">Interact directly with Stellar Testnet.</h2>
+          <p class="sec-lead" data-i18n="live_lede">Zero external CDN — uses locally bundled Stellar SDK v17.5.0 &amp; @noble/post-quantum ML-DSA-44.</p>
         </div>
-      </div>
-    </section>
-
-    <!-- Live Testnet Console & Interactive Studio -->
-    <section id="live" class="section alt reveal">
-      <div class="wrap">
-        <p class="kicker" data-i18n="live_kicker">Live Studio &amp; Console</p>
-        <h2 data-i18n="live_title">Interact directly with Stellar Testnet.</h2>
-        <p class="section-lede" data-i18n="live_lede">Zero external CDN — uses locally bundled Stellar SDK v17.5.0 &amp; @noble/post-quantum ML-DSA-44.</p>
 
         <div class="console-box">
           <form id="look" class="inline-form">
             <label class="field-label" for="contract">Contract ID</label>
             <input id="contract" type="text" autocomplete="off" spellcheck="false" placeholder="C…">
-            <button type="submit" class="btn primary-blue sm">Refresh</button>
+            <button type="submit" class="btn primary sm">Refresh</button>
             <a id="contract-link" class="btn ghost sm" href="#" target="_blank" rel="noreferrer" hidden>Explorer ↗</a>
-            <button type="button" id="btn-import-bell-wallet" class="btn ghost sm">Open in Bell Wallet ↗</button>
+            <button type="button" id="btn-import-bell-wallet" class="btn secondary sm">Open in Bell Wallet ↗</button>
           </form>
 
           <div class="kpi-grid">
@@ -390,35 +307,35 @@
             </div>
             <div class="kpi">
               <div class="kpi-lbl"><span>Ledger</span><span class="mono">P30</span></div>
-              <div class="kpi-val" id="ledger">—</div>
-              <div class="kpi-sub" id="wasm-short">Wasm: —</div>
+              <div class="kpi-val tabular" id="ledger">—</div>
+              <div class="kpi-sub mono" id="wasm-short">Wasm: —</div>
             </div>
             <div class="kpi">
               <div class="kpi-lbl"><span>Nonce / Gen</span></div>
-              <div class="kpi-val" id="nonce">—</div>
+              <div class="kpi-val tabular" id="nonce">—</div>
               <div class="kpi-sub"><code>bell-vault-v2</code></div>
             </div>
             <div class="kpi wide">
               <div class="kpi-lbl"><span>Fixed-Window Budget</span><span id="budget-reset" class="mono">resets @ —</span></div>
-              <div class="kpi-val" id="budget">—</div>
-              <div class="progress warn" style="margin-top:8px;"><span id="budget-bar"></span></div>
+              <div class="kpi-val tabular" id="budget">—</div>
+              <div class="progress warn mt-sm"><span id="budget-bar"></span></div>
             </div>
             <div class="kpi">
               <div class="kpi-lbl"><span>Claimed Share</span></div>
-              <div class="kpi-val" id="claimed">—</div>
-              <div class="progress" style="margin-top:8px;"><span id="claimed-bar"></span></div>
+              <div class="kpi-val tabular" id="claimed">—</div>
+              <div class="progress mt-sm"><span id="claimed-bar"></span></div>
             </div>
             <div class="kpi">
               <div class="kpi-lbl"><span>Vault Balances</span></div>
-              <div class="kpi-val" id="balances">—</div>
+              <div class="kpi-val tabular" id="balances">—</div>
             </div>
             <div class="kpi">
               <div class="kpi-lbl"><span>Claim Snapshot</span></div>
-              <div class="kpi-val" id="snapshot">—</div>
+              <div class="kpi-val tabular" id="snapshot">—</div>
             </div>
             <div class="kpi">
               <div class="kpi-lbl"><span>Daily Owner</span></div>
-              <div class="kpi-val" id="owner" style="font-size:12px;">—</div>
+              <div class="kpi-val mono kpi-sm" id="owner">—</div>
             </div>
             <div class="kpi">
               <div class="kpi-lbl"><span>PQ Governance</span><span class="mono">CAP-87</span></div>
@@ -428,11 +345,11 @@
             <div class="kpi">
               <div class="kpi-lbl"><span>Passkey</span><span class="mono">P-256</span></div>
               <div class="kpi-val" id="passkey">—</div>
-              <div class="kpi-sub" id="passkey-sub">nonce: —</div>
+              <div class="kpi-sub tabular" id="passkey-sub">nonce: —</div>
             </div>
             <div class="kpi">
               <div class="kpi-lbl"><span>Proposal Queue</span><span class="mono">1 sig/TX</span></div>
-              <div class="kpi-val" id="proposals">—</div>
+              <div class="kpi-val tabular" id="proposals">—</div>
               <div class="kpi-sub"><code>propose → approve → execute</code></div>
             </div>
             <div class="kpi">
@@ -440,18 +357,17 @@
               <div class="kpi-val" id="smart-acct">—</div>
               <div class="kpi-sub" id="smart-acct-sub">assets: — · yield: —</div>
             </div>
-            <div class="kpi" style="grid-column: 1 / -1;">
+            <div class="kpi full-span">
               <div class="kpi-lbl">
                 <span>On-Chain Heir Merkle Root</span>
-                <button type="button" class="btn ghost sm icon-only" id="copy-root">Copy</button>
+                <button type="button" class="btn ghost xs" id="copy-root">Copy</button>
               </div>
-              <div class="kpi-val" id="root" style="font-size:12px;">—</div>
+              <div class="kpi-val mono kpi-sm" id="root">—</div>
             </div>
           </div>
 
           <p id="live-note" class="live-note"></p>
 
-          <!-- Clean Scrollable Tabbed Workspace -->
           <div class="tool-tabs" role="tablist" aria-label="Console Tools">
             <button type="button" class="tool-tab active" role="tab" data-tab="studio">01 · Studio (Live)</button>
             <button type="button" class="tool-tab" role="tab" data-tab="watchdog">02 · Watchdog &amp; Relayer</button>
@@ -465,13 +381,13 @@
             <div class="studio-banner">
               <div>
                 <h4 data-i18n="st_h">Full Protocol 30 Interactive Vault — ML-DSA-44, 2-of-3, Gasless Passkey &amp; AI Agent</h4>
-                <p data-i18n="st_p">Deploys your personal v2.0.0 Bell Vault on Testnet in 1 click (or connect Freighter), signs FIPS 204 ML-DSA-44 locally, runs 0 XLM Gasless WebAuthn check-ins via VPS Relayer, tests 2-of-3 Proposal Queue and AI Agent x402 limits.</p>
+                <p data-i18n="st_p">Generates an ephemeral Testnet account (Friendbot) + real FIPS 204 ML-DSA-44 keypair via local @noble/post-quantum, deploys your own v2.0.0 Bell Vault, and submits real Protocol 30 transactions.</p>
               </div>
-              <button type="button" class="btn" id="st-launch" data-i18n="st_launch_btn">Launch My Testnet Vault</button>
+              <button type="button" class="btn primary sm" id="st-launch" data-i18n="st_launch_btn">Launch My Testnet Vault</button>
             </div>
 
             <div class="studio-actions-bar">
-              <button type="button" class="btn ghost sm" id="st-freighter">Connect Freighter Wallet</button>
+              <button type="button" class="btn secondary sm" id="st-freighter">Connect Freighter Wallet</button>
               <button type="button" class="btn ghost sm" id="st-export-key" disabled>Export Encrypted .bellkey.json</button>
               <button type="button" class="btn ghost sm" id="st-import-btn">Import .bellkey.json</button>
               <input type="file" id="st-import-file" accept=".json,.bellkey.json" hidden>
@@ -479,9 +395,9 @@
             </div>
 
             <div class="studio-meta">
-              <div class="studio-meta-item"><span>Your Live Vault</span><strong id="st-vault-id">Not launched yet</strong></div>
-              <div class="studio-meta-item"><span>Daily Ed25519 / Wallet</span><strong id="st-owner-id">—</strong></div>
-              <div class="studio-meta-item"><span>ML-DSA-44 PK</span><strong id="st-pq-pk">—</strong></div>
+              <div class="studio-meta-item"><span>Your Live Vault</span><strong class="mono" id="st-vault-id">Not launched yet</strong></div>
+              <div class="studio-meta-item"><span>Daily Ed25519 / Wallet</span><strong class="mono" id="st-owner-id">—</strong></div>
+              <div class="studio-meta-item"><span>ML-DSA-44 PK</span><strong class="mono" id="st-pq-pk">—</strong></div>
               <div class="studio-meta-item"><span>Passkey &amp; Relayer</span><strong id="st-pk-status">Not Registered</strong></div>
             </div>
 
@@ -497,15 +413,15 @@
               <div class="studio-group">
                 <h4>B · Browser ML-DSA-44 (CAP-87)</h4>
                 <p>Real 2,420-byte FIPS 204 signing in JS (<code>@noble/post-quantum</code>) verified natively on Protocol 30.</p>
-                <button type="button" class="btn primary-blue sm" id="st-pq-wd" disabled>ML-DSA-44 Withdraw 8 XLM</button>
+                <button type="button" class="btn primary sm" id="st-pq-wd" disabled>ML-DSA-44 Withdraw 8 XLM</button>
                 <button type="button" class="btn ghost sm" id="st-set-root" disabled>ML-DSA-44 Commit Merkle Root</button>
                 <button type="button" class="btn ghost sm" id="st-abort" disabled>ML-DSA-44 Emergency Abort</button>
               </div>
 
               <div class="studio-group">
-                <h4>C · Gasless Passkey (0 XLM Fee!)</h4>
-                <p>Register TouchID / FaceID / Windows Hello or Software P-256 — check-in gas is paid by our VPS Relayer.</p>
-                <button type="button" class="btn primary-blue sm" id="st-reg-webauthn" disabled>Register WebAuthn Passkey</button>
+                <h4>C · Gasless Passkey (0 XLM Fee)</h4>
+                <p>Register TouchID / FaceID / Windows Hello or Software P-256 — RP-pinned, UV-required, gas paid by Relayer.</p>
+                <button type="button" class="btn primary sm" id="st-reg-webauthn" disabled>Register WebAuthn Passkey</button>
                 <button type="button" class="btn ghost sm" id="st-ci-webauthn" disabled>Gasless WebAuthn Check-In (0 XLM)</button>
                 <button type="button" class="btn ghost sm" id="st-reg-softp256" disabled>Register Software P-256</button>
                 <button type="button" class="btn ghost sm" id="st-ci-softp256" disabled>Gasless Software P-256 (0 XLM)</button>
@@ -514,7 +430,7 @@
               <div class="studio-group">
                 <h4>D · 2-of-3 PQ Queue (1 sig/TX)</h4>
                 <p>Upgrade to 3 ML-DSA-44 guardians in browser, then run <code>propose_pq → approve_pq → execute_pq</code>.</p>
-                <button type="button" class="btn primary-blue sm" id="st-upgrade-2of3" disabled>1. Upgrade to 2-of-3 Guardians</button>
+                <button type="button" class="btn primary sm" id="st-upgrade-2of3" disabled>1. Upgrade to 2-of-3 Guardians</button>
                 <button type="button" class="btn ghost sm" id="st-propose-g1" disabled>2. G1 Propose Withdraw 4 XLM</button>
                 <button type="button" class="btn ghost sm" id="st-approve-g2" disabled>3. G2 Approve Proposal</button>
                 <button type="button" class="btn ghost sm" id="st-exec-prop" disabled>4. Execute 2-of-3 Proposal</button>
@@ -523,7 +439,7 @@
               <div class="studio-group">
                 <h4>E · AI Agent Budget (x402 / MPP)</h4>
                 <p>Grant an AI Agent a 2 XLM fixed window + merchant whitelist, test on-chain rejection, and hit Kill-Switch.</p>
-                <button type="button" class="btn primary-blue sm" id="st-agent-setup" disabled>1. Enable AI Agent (2 XLM Cap)</button>
+                <button type="button" class="btn primary sm" id="st-agent-setup" disabled>1. Enable AI Agent (2 XLM Cap)</button>
                 <button type="button" class="btn ghost sm" id="st-agent-pay" disabled>2. Agent Pay Approved (1.5 XLM)</button>
                 <button type="button" class="btn ghost sm" id="st-agent-bad" disabled>3. Test Unapproved Merchant</button>
                 <button type="button" class="btn ghost sm" id="st-agent-revoke" disabled>4. Owner Kill-Switch (revoke)</button>
@@ -538,63 +454,63 @@
           <div class="tab-pane" id="pane-watchdog">
             <div class="wd-stats">
               <div class="studio-meta-item"><span>Relayer Status</span><strong id="rel-status">Checking…</strong></div>
-              <div class="studio-meta-item"><span>Sponsor Balance</span><strong id="rel-balance">—</strong></div>
-              <div class="studio-meta-item"><span>Gasless TXs Paid</span><strong id="rel-count">—</strong></div>
-              <div class="studio-meta-item"><span>Auto-TTL Extends</span><strong id="rel-ext">—</strong></div>
+              <div class="studio-meta-item"><span>Sponsor Balance</span><strong class="tabular" id="rel-balance">—</strong></div>
+              <div class="studio-meta-item"><span>Gasless TXs Paid</span><strong class="tabular" id="rel-count">—</strong></div>
+              <div class="studio-meta-item"><span>Auto-TTL Extends</span><strong class="tabular" id="rel-ext">—</strong></div>
             </div>
 
-            <form id="wd-form" class="inline-form" style="margin-bottom:12px;">
+            <form id="wd-form" class="inline-form">
               <label class="field-label" for="wd-vault">Watch</label>
               <input id="wd-vault" type="text" placeholder="Bell Vault Contract ID (C…)" spellcheck="false">
               <input id="wd-webhook" type="text" placeholder="Optional HTTPS Webhook URL" spellcheck="false">
-              <button type="submit" class="btn primary-blue sm">Register Vault</button>
+              <button type="submit" class="btn primary sm">Register Vault</button>
             </form>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+            <div class="action-strip">
               <button type="button" class="btn ghost sm" id="wd-refresh">Refresh Watchdog</button>
               <button type="button" class="btn ghost sm" id="wd-extend-now">Gasless Extend Current Vault TTL</button>
             </div>
 
             <div id="wd-list" class="wd-list"></div>
-            <p class="field-label" style="margin:0 0 8px;">Recent Watchdog Alerts (Telegram / Webhook Feed)</p>
+            <p class="field-label sub-label">Recent Watchdog Alerts (Telegram / Webhook Retry Feed)</p>
             <ul id="wd-alerts" class="studio-log">
               <li class="log-info"><span>Polling live Watchdog service…</span></li>
             </ul>
           </div>
 
           <div class="tab-pane" id="pane-heir">
-            <p class="kpi-sub" style="margin:0 0 12px;">Checks persistent storage <code>DataKey::Heir(address)</code> and extra multi-asset drip schedules.</p>
+            <p class="kpi-sub pane-lead">Checks persistent storage <code>DataKey::Heir(address)</code> and extra multi-asset drip schedules.</p>
             <form id="heir-look" class="inline-form cols-3">
               <label class="field-label" for="heir-addr">Heir</label>
               <input id="heir-addr" type="text" autocomplete="off" spellcheck="false" placeholder="G… or C…">
-              <button type="submit" class="btn primary-blue sm">Check</button>
+              <button type="submit" class="btn primary sm">Check</button>
             </form>
-            <p id="heir-note" class="live-note" style="margin-top:0;">Enter any heir address to verify claimed share &amp; multi-asset drip progress.</p>
+            <p id="heir-note" class="live-note">Enter any heir address to verify claimed share &amp; multi-asset drip progress.</p>
 
             <div class="claim-kit-box">
               <h4>Heir Claim Kit Verifier (.claimkit.json)</h4>
               <p>Load a Claim Kit exported from the Merkle Builder to verify the heir's SHA-256 Merkle proof locally against this vault's live on-chain <code>heir_root</code>.</p>
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button type="button" class="btn primary-blue sm" id="ck-load-btn">Load .claimkit.json</button>
+              <div class="action-strip">
+                <button type="button" class="btn primary sm" id="ck-load-btn">Load .claimkit.json</button>
                 <input type="file" id="ck-file" accept=".json,.claimkit.json" hidden>
               </div>
-              <pre id="ck-out" class="merkle-out" style="margin-top:10px;">No Claim Kit loaded yet.</pre>
+              <pre id="ck-out" class="merkle-out">No Claim Kit loaded yet.</pre>
             </div>
           </div>
 
           <div class="tab-pane" id="pane-merkle">
-            <p class="kpi-sub" style="margin:0 0 12px;">Runs locally with Web Crypto SHA-256. Warns if total shares exceed <code>10,000 bps</code>.</p>
+            <p class="kpi-sub pane-lead">Runs locally with Web Crypto SHA-256. Warns if total shares exceed <code>10,000 bps</code>.</p>
             <div id="heir-rows" class="heir-rows"></div>
             <div class="merkle-controls">
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <div class="action-strip">
                 <button type="button" class="btn ghost sm" id="add-heir-row">+ Add Heir</button>
-                <button type="button" class="btn primary-blue sm" id="compute-merkle">Compute Root</button>
+                <button type="button" class="btn primary sm" id="compute-merkle">Compute Root</button>
                 <button type="button" class="btn ghost sm" id="copy-merkle-root">Copy Root</button>
                 <button type="button" class="btn ghost sm" id="download-claim-kits">Download Claim Kits (.claimkit.json)</button>
               </div>
               <div class="bps-meter">
-                <div class="drip-row-head" style="margin-bottom:4px;">
-                  <span style="color:var(--muted);">Total</span>
-                  <strong id="bps-total">10000 / 10000 bps</strong>
+                <div class="drip-row-head">
+                  <span class="is-muted">Total</span>
+                  <strong class="tabular" id="bps-total">10000 / 10000 bps</strong>
                 </div>
                 <div class="progress ok" id="bps-progress"><span id="bps-bar" style="width:100%"></span></div>
               </div>
@@ -603,22 +519,22 @@
           </div>
 
           <div class="tab-pane" id="pane-tx">
-            <p class="kpi-sub" style="margin:0 0 14px;">All verified transactions executed on Stellar Protocol 30 Testnet via <code>npm run judge:net</code>.</p>
+            <p class="kpi-sub pane-lead">All verified transactions executed on Stellar Protocol 30 Testnet via <code>npm run judge:net</code>.</p>
             <div id="tx-groups" class="tx-groups"></div>
           </div>
 
           <div class="tab-pane" id="pane-gov">
-            <p class="kpi-sub" style="margin:0 0 10px;">Live Proposal Queue timeline (<code>get_proposal</code>) with quorum, timelock countdown, and <code>guardian_epoch</code> staleness checks.</p>
+            <p class="kpi-sub pane-lead">Live Proposal Queue timeline (<code>get_proposal</code>) with quorum, timelock countdown, and <code>guardian_epoch</code> staleness checks.</p>
             <div id="prop-list" class="wd-list">
               <div class="wd-item"><div class="wd-sub">Load a vault above to inspect its governance proposals.</div></div>
             </div>
-            <div class="claim-kit-box" style="margin-top:16px;">
+            <div class="claim-kit-box">
               <h4>AI Agent Policy Inspector (x402 / MPP)</h4>
               <p>Inspect any agent's persistent <code>AgentPolicy</code> budget window, spent epoch, and merchant whitelist on-chain.</p>
               <form id="agent-look" class="inline-form cols-3">
                 <label class="field-label" for="agent-addr">Agent</label>
                 <input id="agent-addr" type="text" autocomplete="off" spellcheck="false" placeholder="G… or C… agent address">
-                <button type="submit" class="btn primary-blue sm">Check</button>
+                <button type="submit" class="btn primary sm">Check</button>
               </form>
               <div id="agent-policy-out" class="agent-box">
                 <div class="wd-sub">Enter an agent address to inspect its live policy.</div>
@@ -629,34 +545,34 @@
       </div>
     </section>
 
-    <!-- Transparency -->
-    <section id="limits" class="section reveal">
+    <!-- 6. Compact Transparency Strip -->
+    <section id="limits" class="sec sec-compact">
       <div class="wrap">
-        <p class="kicker" data-i18n="lim_kicker">Transparency</p>
-        <h2 data-i18n="lim_title">What to know before using it.</h2>
+        <div class="sec-head sec-head-tight">
+          <span class="eyebrow" data-i18n="lim_kicker">Transparency</span>
+          <h2 data-i18n="lim_title">What to know before using it.</h2>
+        </div>
         <ul class="honesty-grid">
-          <li><strong>Gasless Relayer &amp; Watchdog</strong>VPS Fee-Sponsor Relayer pays gas for verified Passkey check-ins &amp; TTL extensions (Testnet only).</li>
-          <li><strong>CAP-46 Smart Account</strong>Implements <code>__check_auth</code> (ML-DSA-44 + WebAuthn) while blocking self-calls and Veto-phase auth.</li>
-          <li><strong>Multi-Asset &amp; Yield Hook</strong>Supports up to 6 SEP-41 tokens and permissionless <code>yield_recall</code> during Claimable phase.</li>
-          <li><strong>AI Agent x402 Limits</strong>Enforces per-agent fixed-window budget, merchant whitelist, and instant owner <code>revoke_agent</code> kill-switch.</li>
-          <li><strong>Testnet &amp; Unaudited</strong>Built on <code>soroban-sdk 30.0.0</code> with 39 Rust/fuzz tests; awaiting external audit before Protocol 30 Mainnet.</li>
-          <li><strong>SEP-55 Provenance</strong>GitHub attestation proves exact Wasm build origin; does not replace an independent security audit.</li>
+          <li><strong>Gasless Relayer &amp; Watchdog</strong>Sponsored Passkey check-ins, TTL extensions, and SSRF-safe webhook retries (Testnet).</li>
+          <li><strong>CAP-46 Smart Account</strong><code>__check_auth</code> supports ML-DSA-44 and RP-pinned WebAuthn; blocks self-calls and Veto auth.</li>
+          <li><strong>Yield &amp; AI Agent Policies</strong>Delta-checked yield adapter with Claimable <code>YieldAsset</code> lock plus per-agent merchant caps.</li>
+          <li><strong>Testnet · Unaudited</strong><code>soroban-sdk 30.0.0</code>, 39 Rust/fuzz tests, SEP-55 provenance; awaiting external audit for Mainnet.</li>
         </ul>
       </div>
     </section>
   </main>
 
-  <footer>
+  <footer class="foot">
     <div class="wrap foot-row">
-      <div style="display:flex; align-items:center; gap:10px;">
-        <img src="./assets/logo.svg" alt="" width="22" height="22">
-        <span>Bell Vault · Stellar Protocol 30 · <code>soroban-sdk 30.0.0</code></span>
+      <div class="foot-brand">
+        <img src="./assets/logo.svg" alt="" width="20" height="20">
+        <span>Bell Vault v2.0.0 · Stellar Protocol 30 · <code>soroban-sdk 30.0.0</code></span>
       </div>
-      <div>
+      <div class="foot-links">
+        <a href="/wallet/">Bell Wallet v4.2</a>
+        <a href="/wallet/app/">Web App</a>
         <a href="https://github.com/JustinX2016/bell-vault" target="_blank" rel="noreferrer">GitHub</a>
-        &nbsp;·&nbsp;
         <a href="https://github.com/JustinX2016/bell-vault/actions/runs/51714493776" target="_blank" rel="noreferrer">SEP-55</a>
-        &nbsp;·&nbsp;
         <a href="https://stellar.expert/explorer/testnet/contract/CB2ICNRXBFIIHH3QWR2SFX2FLGBNZOQI2SRTMSJEMWY3GV7AC426YR76" target="_blank" rel="noreferrer">Explorer</a>
       </div>
     </div>
@@ -664,6 +580,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite">Copied</div>
   <script src="./vendor/stellar-sdk.min.js"></script>
-  <script type="module" src="./app.js?v=2.0.0"></script>
+  <script type="module" src="./app.js?v=2.1.0"></script>
 </body>
 </html>
