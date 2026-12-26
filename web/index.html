@@ -14,7 +14,7 @@
   <meta name="twitter:title" content="Bell Wallet v4.2.0 &amp; Bell Vault">
   <meta name="twitter:description" content="Post-quantum ML-DSA-44 custody on Stellar Protocol 30 — live on Testnet.">
   <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
-  <link rel="stylesheet" href="./styles.css?v=1.0.0">
+  <link rel="stylesheet" href="./styles.css?v=2.0.0">
 </head>
 <body>
   <header class="top">
@@ -71,7 +71,7 @@
         <aside class="hero-card" aria-label="Vault Architecture Summary">
           <div class="hero-card-head">
             <span data-i18n="hc_title">Protocol 30 Live Stack</span>
-            <span class="mono">v1.0.0 · CAP-46</span>
+            <span class="mono">v2.0.0 · CAP-46</span>
           </div>
           <div class="hero-pillars">
             <div class="pillar">
@@ -94,11 +94,11 @@
           <div class="hero-contract-box">
             <div class="hero-contract-id">
               <span>Testnet:</span>
-              <strong id="hero-contract">CDCOI6JD…4X75</strong>
+              <strong id="hero-contract">CB2ICNRX…YR76</strong>
               <button type="button" class="btn ghost sm icon-only" id="copy-hero-contract">Copy</button>
             </div>
             <div class="hero-quick-links">
-              <a id="hero-expert" href="https://stellar.expert/explorer/testnet/contract/CDCOI6JDMRV3X2DP7EDRGVAHLL5QYLFSJYKTHU2CGUERDVWIVF7P4X75" target="_blank" rel="noreferrer">Explorer ↗</a>
+              <a id="hero-expert" href="https://stellar.expert/explorer/testnet/contract/CB2ICNRXBFIIHH3QWR2SFX2FLGBNZOQI2SRTMSJEMWY3GV7AC426YR76" target="_blank" rel="noreferrer">Explorer ↗</a>
               <a href="https://github.com/JustinX2016/bell-vault/actions/runs/51714493776" target="_blank" rel="noreferrer">SEP-55 ↗</a>
               <a href="https://github.com/JustinX2016/bell-vault" target="_blank" rel="noreferrer">GitHub ↗</a>
             </div>
@@ -379,6 +379,7 @@
             <input id="contract" type="text" autocomplete="off" spellcheck="false" placeholder="C…">
             <button type="submit" class="btn primary-blue sm">Refresh</button>
             <a id="contract-link" class="btn ghost sm" href="#" target="_blank" rel="noreferrer" hidden>Explorer ↗</a>
+            <button type="button" id="btn-import-bell-wallet" class="btn ghost sm">Open in Bell Wallet ↗</button>
           </form>
 
           <div class="kpi-grid">
@@ -457,13 +458,14 @@
             <button type="button" class="tool-tab" role="tab" data-tab="heir">03 · Heir Portal</button>
             <button type="button" class="tool-tab" role="tab" data-tab="merkle">04 · Merkle &amp; Claim Kit</button>
             <button type="button" class="tool-tab" role="tab" data-tab="tx" id="tx-tab-btn">05 · Verified TXs</button>
+            <button type="button" class="tool-tab" role="tab" data-tab="gov" id="gov-tab-btn">06 · Governance &amp; Agents</button>
           </div>
 
           <div class="tab-pane active" id="pane-studio">
             <div class="studio-banner">
               <div>
                 <h4 data-i18n="st_h">Full Protocol 30 Interactive Vault — ML-DSA-44, 2-of-3, Gasless Passkey &amp; AI Agent</h4>
-                <p data-i18n="st_p">Deploys your personal v1.0.0 Bell Vault on Testnet in 1 click (or connect Freighter), signs FIPS 204 ML-DSA-44 locally, runs 0 XLM Gasless WebAuthn check-ins via VPS Relayer, tests 2-of-3 Proposal Queue and AI Agent x402 limits.</p>
+                <p data-i18n="st_p">Deploys your personal v2.0.0 Bell Vault on Testnet in 1 click (or connect Freighter), signs FIPS 204 ML-DSA-44 locally, runs 0 XLM Gasless WebAuthn check-ins via VPS Relayer, tests 2-of-3 Proposal Queue and AI Agent x402 limits.</p>
               </div>
               <button type="button" class="btn" id="st-launch" data-i18n="st_launch_btn">Launch My Testnet Vault</button>
             </div>
@@ -529,7 +531,7 @@
             </div>
 
             <ul class="studio-log" id="studio-log">
-              <li class="log-info"><span>Tap "Launch My Testnet Vault" to deploy a fresh Protocol 30 Bell Vault v1.0.0 funded with 25 XLM.</span></li>
+              <li class="log-info"><span>Tap "Launch My Testnet Vault" to deploy a fresh Protocol 30 Bell Vault v2.0.0 funded with 25 XLM.</span></li>
             </ul>
           </div>
 
@@ -604,6 +606,25 @@
             <p class="kpi-sub" style="margin:0 0 14px;">All verified transactions executed on Stellar Protocol 30 Testnet via <code>npm run judge:net</code>.</p>
             <div id="tx-groups" class="tx-groups"></div>
           </div>
+
+          <div class="tab-pane" id="pane-gov">
+            <p class="kpi-sub" style="margin:0 0 10px;">Live Proposal Queue timeline (<code>get_proposal</code>) with quorum, timelock countdown, and <code>guardian_epoch</code> staleness checks.</p>
+            <div id="prop-list" class="wd-list">
+              <div class="wd-item"><div class="wd-sub">Load a vault above to inspect its governance proposals.</div></div>
+            </div>
+            <div class="claim-kit-box" style="margin-top:16px;">
+              <h4>AI Agent Policy Inspector (x402 / MPP)</h4>
+              <p>Inspect any agent's persistent <code>AgentPolicy</code> budget window, spent epoch, and merchant whitelist on-chain.</p>
+              <form id="agent-look" class="inline-form cols-3">
+                <label class="field-label" for="agent-addr">Agent</label>
+                <input id="agent-addr" type="text" autocomplete="off" spellcheck="false" placeholder="G… or C… agent address">
+                <button type="submit" class="btn primary-blue sm">Check</button>
+              </form>
+              <div id="agent-policy-out" class="agent-box">
+                <div class="wd-sub">Enter an agent address to inspect its live policy.</div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -618,7 +639,7 @@
           <li><strong>CAP-46 Smart Account</strong>Implements <code>__check_auth</code> (ML-DSA-44 + WebAuthn) while blocking self-calls and Veto-phase auth.</li>
           <li><strong>Multi-Asset &amp; Yield Hook</strong>Supports up to 6 SEP-41 tokens and permissionless <code>yield_recall</code> during Claimable phase.</li>
           <li><strong>AI Agent x402 Limits</strong>Enforces per-agent fixed-window budget, merchant whitelist, and instant owner <code>revoke_agent</code> kill-switch.</li>
-          <li><strong>Testnet &amp; Unaudited</strong>Built on <code>soroban-sdk 30.0.0</code> with 35 Rust/fuzz tests; awaiting external audit before Protocol 30 Mainnet.</li>
+          <li><strong>Testnet &amp; Unaudited</strong>Built on <code>soroban-sdk 30.0.0</code> with 39 Rust/fuzz tests; awaiting external audit before Protocol 30 Mainnet.</li>
           <li><strong>SEP-55 Provenance</strong>GitHub attestation proves exact Wasm build origin; does not replace an independent security audit.</li>
         </ul>
       </div>
@@ -636,13 +657,13 @@
         &nbsp;·&nbsp;
         <a href="https://github.com/JustinX2016/bell-vault/actions/runs/51714493776" target="_blank" rel="noreferrer">SEP-55</a>
         &nbsp;·&nbsp;
-        <a href="https://stellar.expert/explorer/testnet/contract/CDCOI6JDMRV3X2DP7EDRGVAHLL5QYLFSJYKTHU2CGUERDVWIVF7P4X75" target="_blank" rel="noreferrer">Explorer</a>
+        <a href="https://stellar.expert/explorer/testnet/contract/CB2ICNRXBFIIHH3QWR2SFX2FLGBNZOQI2SRTMSJEMWY3GV7AC426YR76" target="_blank" rel="noreferrer">Explorer</a>
       </div>
     </div>
   </footer>
 
   <div id="toast" class="toast" role="status" aria-live="polite">Copied</div>
   <script src="./vendor/stellar-sdk.min.js"></script>
-  <script type="module" src="./app.js?v=1.0.0"></script>
+  <script type="module" src="./app.js?v=2.0.0"></script>
 </body>
 </html>

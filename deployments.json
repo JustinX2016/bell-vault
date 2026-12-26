@@ -1,143 +1,144 @@
 {
+  "version": "2.0.0",
   "network": "testnet",
   "networkPassphrase": "Test SDF Network ; September 2015",
   "rpc": "https://soroban-testnet.stellar.org",
-  "contractId": "CDCOI6JDMRV3X2DP7EDRGVAHLL5QYLFSJYKTHU2CGUERDVWIVF7P4X75",
-  "wasmHash": "3a3d7ba86369c22bc9192199b2a30169ae8fb36aca63be5f8611be0dfa3cce10",
+  "contractId": "CB2ICNRXBFIIHH3QWR2SFX2FLGBNZOQI2SRTMSJEMWY3GV7AC426YR76",
+  "wasmHash": "309c83fdd1907a5f70abe833d76db4b8b85574a236f9e44dec73feb79f3749e7",
   "asset": {
     "code": "BELL",
-    "sac": "CBFFEDAVKIOBNFXSFKC6IIHRL24AOIKSNZNIA4VSCF4FXSMYCECGLVHB",
-    "issuer": "GDWYOLQXQ2G6DYSIV43IX5TWGLDALZO7AYFOSBDVORHXCM7ZROMP7LTC"
+    "sac": "CA2ZHFJCIJEY5QRWAJEQUVPLQTPI5F7HHH575RZORJCHAU5XHBX2565K",
+    "issuer": "GARZKUIN2OH37KQIQG7BLKLFGRQWH5QXAP35PBAWF6NR3ZYNHYMQQZIM"
   },
   "nativeSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   "circleUsdcSac": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
   "labeledTxs": [
     {
       "step": "create_bell_sac",
-      "hash": "8d38d1cae63c0e2fded49988c5a0c32d19a6cf6cbcf8d9f73b218fea2f106a6f"
+      "hash": "56f15ad0fba003e89773d2ec7e7eff139e83900b560e1fb8e83f4f011aa4838d"
     },
     {
       "step": "trust_sponsor_bell",
-      "hash": "81afa07bd436947b7c3c770c85c3ef28e4829b248d4dddd8063fd49d889163a7"
+      "hash": "c6427aff61fc3dd7751a9afb0f0da1d9fd74e537dd21b84868259665cc775ec3"
     },
     {
       "step": "trust_heir_bell",
-      "hash": "401eda43ed889ee5447f5a09d2bca1962ef510cf76c159b9ae39a0ecbb3b6f5f"
+      "hash": "98305faef8875ed6dc7c0e79bdd82c3fb3adc0a7165ddd8cd7fee24c61bead82"
     },
     {
       "step": "mint_bell",
-      "hash": "65950006e4c0464f3ccfd61b13dd20581d0f362c087e85bfb4dd76b57525da22"
+      "hash": "fb3e0d7fe4409142c8438b7f511db639d0156a0162cfc462837a7b731871d968"
     },
     {
       "step": "upload_wasm",
-      "hash": "04948a878088507cf05b34e32ac26e79959cfb76f0610a2fddf8c8d1e6875e1c"
+      "hash": "78dfb4847b495ef981450f09972f00c9c1cddb968880859b3178e9a5a3ac94ac"
     },
     {
       "step": "deploy_vault",
-      "hash": "c7c988b8209d69ef9c1f1259b1eee85fdfee03d5781d00d31457184070283d79"
+      "hash": "a7cf0f445998ded02b09967e067b79f110c2bcd40e5f84a17b6e9387c37a7850"
     },
     {
       "step": "init",
-      "hash": "0880faeb069249d753e6449839a778dfb3ef2a55061debf631b13a95a741aa92"
+      "hash": "bdff26428695ddce83bc49321de54fdb785d18fe66ccd37e6e3c82236e958384"
     },
     {
       "step": "deposit_bell",
-      "hash": "70d8d164f04134c1f64eb5c8ee95d47fdf47b1f4151128a80efd2d100554174a"
+      "hash": "12aed7432accfa4492cc03b44d262c99299aad2cfc0af7a43e10d54eee81ad18"
     },
     {
       "step": "deposit_xlm",
-      "hash": "8977eb7142775a4536b69fdbbb7072a3eafb5565d8c2ff85b794d0957586e0d8"
+      "hash": "b1cb2e7aeb923c3ec1f6fe5caae5ea3288c226ec32a0e9f85015dba7c6865417"
     },
     {
       "step": "withdraw_daily",
-      "hash": "9360360dea72a1904fe1555dd1e1c1059a6a8214694517d65af3697bcab17d71"
+      "hash": "bcbbad92e7a6f3777a91548953aba7a075c224fb1cf572b1e9fafa851a5bff8f"
     },
     {
       "step": "check_in",
-      "hash": "6e6ac035a89dda9d1a7537649888020ec478810eefee6f70c42b9883db9cb1ad"
+      "hash": "6cb9af01dcc06c8587cda95a593ea697d375c5df07b8d0048fa4e1ca49a3ad1f"
     },
     {
       "step": "set_passkey_mldsa44",
-      "hash": "ca9e960be33bb6a6d6f3226d369bab693f14285f811b6a9ae8b460af448acec0"
+      "hash": "0d2495910f56569d987343a13e315c34cc2c52c37e5a41e71d7af5904b9ba89d"
     },
     {
       "step": "check_in_passkey_p256",
-      "hash": "2f4a2ec166fdc81c73167ac123f5cd789fe50889b054d1f06bc8a6846a548b4a"
+      "hash": "a471ebe8f6f368faec5b451dfe2768d1b4b23cd8244b0fb6d5aa3491494eebd4"
     },
     {
       "step": "set_agent_policy_mldsa44",
-      "hash": "32e7e3b7aabea238906ee8d3ad0dc4c6b1f67ba82b11ec6ab5c67f193d624274"
+      "hash": "f7007d0dbd9f5dca52eb31b658b44e529a9bb9838e9073401c9068d112500c41"
     },
     {
       "step": "agent_pay_x402",
-      "hash": "8b93e039b61f13c0567f95aac77e7606454a9bb6aaa7d55aef1feb9bad6acb7e"
+      "hash": "eab183340ab20cfbcac38cd6469f56963a3b8215a0cd7f606090086e0fb650aa"
     },
     {
       "step": "revoke_agent_killswitch",
-      "hash": "94d1d41faf4c07754d92c4bbbdbebb268ef1fbc95fcf7733dfad8c9dd99d54b5"
+      "hash": "154c76e52d9ea9f8117c8d96778a3efd2a04c44934c4ac5406ded160b0052bea"
     },
     {
       "step": "withdraw_pq_mldsa44",
-      "hash": "41f96a52e6c3e2b3ebf9e345ffd9d5a6321ff7bc33d4cf538b6595812cb6d4cf"
+      "hash": "332c4139384cf48d93c7a14bb6dcfed9258738eb8d6e8ac4f0fe527351472017"
     },
     {
       "step": "set_heir_root_mldsa44",
-      "hash": "8531b3f0a6594a5b617945f7b704a951a8f78de075804274879c284b884c29ac"
+      "hash": "d8f23939ee923e21e89d0660bba3f695e3a90b9c26d95ecfc631be77e4f5fe9c"
     },
     {
       "step": "check_in_passkey_refresh",
-      "hash": "e0a4f307966d33124851ab7bf437f661d6521472594c57660e3e9764a6745cf1"
+      "hash": "9d61a5f000a17bf9b07194579e14c82d24765ba17e1ed8376d9c0a99d045f6fa"
     },
     {
       "step": "set_guardians_2of3",
-      "hash": "c04f81422f4fcdc85f7162d495814cc00a55ebc661eed3ce39d35c5521fbf43e"
+      "hash": "44447f2f29a842d61e9bc5709c16f747193b25df40609aa64c08ef7569b151eb"
     },
     {
       "step": "propose_pq_g1",
-      "hash": "50e489b98c96ab6020fe93de261ffd70f75b5861ee3e8d07e9754d5a3f0d85fa"
+      "hash": "8b430909eab4b41660a55d708b3f0c7d230d8246084e6758357e56f09454d607"
     },
     {
       "step": "approve_pq_g2",
-      "hash": "1124089a4bce4fc71cd937da2867d59b714196e52a46f170ea439f3eb9afe443"
+      "hash": "fc16fa4d673d7f8ffb7df3f8f6a66ad99af5be2d6edafae8b84a7ce7ee8379ff"
     },
     {
       "step": "execute_pq_2of3",
-      "hash": "4793add75d1af80c0403a1a7b84fb0545f154023f5c098f30ab2894b87a1eb4b"
+      "hash": "d2fce9f8faec4bc22352f18a6c0154a290d172a97421a0fbb42bd923acb776ca"
     },
     {
       "step": "claim_heir",
-      "hash": "b496b4097b0c4271da35096413689894758b778c278382b7601804b318bb6c5e"
+      "hash": "8d82b273adee830941e0fc40e92880ccd5b1ed07a7bcb096d3738cbef87951e0"
     },
     {
       "step": "withdraw_drip_dual",
-      "hash": "e30f712380e85e7e479ae7c5a28439f4b9b96fa04665654b54be7088dadee5c3"
+      "hash": "abd70708c7d6fd53dd1e57189f88c94b90e4544e40f8b5c4d3434e749f2f34c8"
     }
   ],
   "txs": [
-    "8d38d1cae63c0e2fded49988c5a0c32d19a6cf6cbcf8d9f73b218fea2f106a6f",
-    "81afa07bd436947b7c3c770c85c3ef28e4829b248d4dddd8063fd49d889163a7",
-    "401eda43ed889ee5447f5a09d2bca1962ef510cf76c159b9ae39a0ecbb3b6f5f",
-    "65950006e4c0464f3ccfd61b13dd20581d0f362c087e85bfb4dd76b57525da22",
-    "04948a878088507cf05b34e32ac26e79959cfb76f0610a2fddf8c8d1e6875e1c",
-    "c7c988b8209d69ef9c1f1259b1eee85fdfee03d5781d00d31457184070283d79",
-    "0880faeb069249d753e6449839a778dfb3ef2a55061debf631b13a95a741aa92",
-    "70d8d164f04134c1f64eb5c8ee95d47fdf47b1f4151128a80efd2d100554174a",
-    "8977eb7142775a4536b69fdbbb7072a3eafb5565d8c2ff85b794d0957586e0d8",
-    "9360360dea72a1904fe1555dd1e1c1059a6a8214694517d65af3697bcab17d71",
-    "6e6ac035a89dda9d1a7537649888020ec478810eefee6f70c42b9883db9cb1ad",
-    "ca9e960be33bb6a6d6f3226d369bab693f14285f811b6a9ae8b460af448acec0",
-    "2f4a2ec166fdc81c73167ac123f5cd789fe50889b054d1f06bc8a6846a548b4a",
-    "32e7e3b7aabea238906ee8d3ad0dc4c6b1f67ba82b11ec6ab5c67f193d624274",
-    "8b93e039b61f13c0567f95aac77e7606454a9bb6aaa7d55aef1feb9bad6acb7e",
-    "94d1d41faf4c07754d92c4bbbdbebb268ef1fbc95fcf7733dfad8c9dd99d54b5",
-    "41f96a52e6c3e2b3ebf9e345ffd9d5a6321ff7bc33d4cf538b6595812cb6d4cf",
-    "8531b3f0a6594a5b617945f7b704a951a8f78de075804274879c284b884c29ac",
-    "e0a4f307966d33124851ab7bf437f661d6521472594c57660e3e9764a6745cf1",
-    "c04f81422f4fcdc85f7162d495814cc00a55ebc661eed3ce39d35c5521fbf43e",
-    "50e489b98c96ab6020fe93de261ffd70f75b5861ee3e8d07e9754d5a3f0d85fa",
-    "1124089a4bce4fc71cd937da2867d59b714196e52a46f170ea439f3eb9afe443",
-    "4793add75d1af80c0403a1a7b84fb0545f154023f5c098f30ab2894b87a1eb4b",
-    "b496b4097b0c4271da35096413689894758b778c278382b7601804b318bb6c5e",
-    "e30f712380e85e7e479ae7c5a28439f4b9b96fa04665654b54be7088dadee5c3"
+    "56f15ad0fba003e89773d2ec7e7eff139e83900b560e1fb8e83f4f011aa4838d",
+    "c6427aff61fc3dd7751a9afb0f0da1d9fd74e537dd21b84868259665cc775ec3",
+    "98305faef8875ed6dc7c0e79bdd82c3fb3adc0a7165ddd8cd7fee24c61bead82",
+    "fb3e0d7fe4409142c8438b7f511db639d0156a0162cfc462837a7b731871d968",
+    "78dfb4847b495ef981450f09972f00c9c1cddb968880859b3178e9a5a3ac94ac",
+    "a7cf0f445998ded02b09967e067b79f110c2bcd40e5f84a17b6e9387c37a7850",
+    "bdff26428695ddce83bc49321de54fdb785d18fe66ccd37e6e3c82236e958384",
+    "12aed7432accfa4492cc03b44d262c99299aad2cfc0af7a43e10d54eee81ad18",
+    "b1cb2e7aeb923c3ec1f6fe5caae5ea3288c226ec32a0e9f85015dba7c6865417",
+    "bcbbad92e7a6f3777a91548953aba7a075c224fb1cf572b1e9fafa851a5bff8f",
+    "6cb9af01dcc06c8587cda95a593ea697d375c5df07b8d0048fa4e1ca49a3ad1f",
+    "0d2495910f56569d987343a13e315c34cc2c52c37e5a41e71d7af5904b9ba89d",
+    "a471ebe8f6f368faec5b451dfe2768d1b4b23cd8244b0fb6d5aa3491494eebd4",
+    "f7007d0dbd9f5dca52eb31b658b44e529a9bb9838e9073401c9068d112500c41",
+    "eab183340ab20cfbcac38cd6469f56963a3b8215a0cd7f606090086e0fb650aa",
+    "154c76e52d9ea9f8117c8d96778a3efd2a04c44934c4ac5406ded160b0052bea",
+    "332c4139384cf48d93c7a14bb6dcfed9258738eb8d6e8ac4f0fe527351472017",
+    "d8f23939ee923e21e89d0660bba3f695e3a90b9c26d95ecfc631be77e4f5fe9c",
+    "9d61a5f000a17bf9b07194579e14c82d24765ba17e1ed8376d9c0a99d045f6fa",
+    "44447f2f29a842d61e9bc5709c16f747193b25df40609aa64c08ef7569b151eb",
+    "8b430909eab4b41660a55d708b3f0c7d230d8246084e6758357e56f09454d607",
+    "fc16fa4d673d7f8ffb7df3f8f6a66ad99af5be2d6edafae8b84a7ce7ee8379ff",
+    "d2fce9f8faec4bc22352f18a6c0154a290d172a97421a0fbb42bd923acb776ca",
+    "8d82b273adee830941e0fc40e92880ccd5b1ed07a7bcb096d3738cbef87951e0",
+    "abd70708c7d6fd53dd1e57189f88c94b90e4544e40f8b5c4d3434e749f2f34c8"
   ]
 }

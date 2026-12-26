@@ -48,6 +48,7 @@ const KEY_FILE = path.join(DATA_DIR, "sponsor-key.json");
 const QUOTA_FILE = path.join(DATA_DIR, "quota.json");
 const WATCHED_FILE = path.join(DATA_DIR, "watched.json");
 const ALERTS_FILE = path.join(DATA_DIR, "alerts.json");
+const WEBHOOK_RETRY_FILE = path.join(DATA_DIR, "webhook-retry.json");
 const STATS_FILE = path.join(DATA_DIR, "stats.json");
 const X402_FILE = path.join(DATA_DIR, "x402-used.json");
 
@@ -57,6 +58,7 @@ let sponsorBalanceXlm = "0";
 let stats = { sponsoredCount: 0, autoExtendedCount: 0, x402PaidCalls: 0 };
 let watched = [];
 let alerts = [];
+let webhookRetryQueue = [];
 let x402UsedTxs = [];
 // v4.0.1: hashes currently being verified (closes the check-then-await TOCTOU window).
 const x402InFlight = new Set();
@@ -391,14 +393,67 @@ async function emitAlert(entry, severity, message) {
     } catch {
       safe = false;
     }
-    if (safe) fetch(entry.webhookUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json", "user-agent": "BellVault-Watchdog/2.0" },
-      body: JSON.stringify(alert),
-      redirect: "error", // Security fix: block 302 SSRF redirect bypasses to private IPs
-      signal: AbortSignal.timeout(5000),
-    }).catch(() => {});
+    if (safe) {
+      try {
+        const wr = await fetch(entry.webhookUrl, {
+          method: "POST",
+          headers: { "content-type": "application/json", "user-agent": "BellVault-Watchdog/2.0" },
+          body: JSON.stringify(alert),
+          redirect: "error", // Security fix: block 302 SSRF redirect bypasses to private IPs
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!wr.ok) throw new Error(`HTTP ${wr.status}`);
+      } catch {
+        enqueueWebhookRetry(entry.webhookUrl, alert);
+      }
+    }
   }
+}
+
+function enqueueWebhookRetry(url, alert) {
+  webhookRetryQueue.push({ url, alert, attempts: 1, nextAttemptAt: Date.now() + 60_000 });
+  if (webhookRetryQueue.length > 50) webhookRetryQueue = webhookRetryQueue.slice(-50);
+  try {
+    saveJson(WEBHOOK_RETRY_FILE, webhookRetryQueue);
+  } catch {}
+}
+
+async function flushWebhookRetries() {
+  if (!webhookRetryQueue.length) return;
+  const now = Date.now();
+  const remaining = [];
+  for (const item of webhookRetryQueue) {
+    if (!item || !item.url || now < Number(item.nextAttemptAt || 0)) {
+      remaining.push(item);
+      continue;
+    }
+    let safe = false;
+    try {
+      safe = isSafeWebhookUrl(item.url) && (await assertSafeUrl(item.url));
+    } catch {
+      safe = false;
+    }
+    if (!safe) continue; // drop unsafe destinations on retry
+    try {
+      const wr = await fetch(item.url, {
+        method: "POST",
+        headers: { "content-type": "application/json", "user-agent": "BellVault-Watchdog/2.0" },
+        body: JSON.stringify(item.alert),
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (wr.ok) continue;
+    } catch {}
+    const attempts = Number(item.attempts || 1) + 1;
+    if (attempts <= 3) {
+      const backoffMs = attempts === 2 ? 5 * 60_000 : 15 * 60_000;
+      remaining.push({ ...item, attempts, nextAttemptAt: Date.now() + backoffMs });
+    }
+  }
+  webhookRetryQueue = remaining;
+  try {
+    saveJson(WEBHOOK_RETRY_FILE, webhookRetryQueue);
+  } catch {}
 }
 
 function isAllowedOrigin(req) {
@@ -467,7 +522,11 @@ async function pollVaultEntry(entry) {
     entry.lastPolledAt = new Date().toISOString();
     entry.threshold = Number(st.threshold || 1);
     entry.guardianCount = Number(st.guardian_count || 1);
+    entry.guardianEpoch = Number(st.guardian_epoch ?? 0);
     entry.passkeyEnabled = Boolean(st.passkey_enabled);
+    entry.yieldAdapterSet = Boolean(st.yield_adapter_set);
+    entry.yieldDeployed = String(st.yield_deployed ?? "0");
+    entry.nextProposalId = Number(st.next_proposal_id ?? 1);
     entry.balance = st.balance_primary ?? st.balance;
     entry.balanceXlm = st.balance_xlm;
 
@@ -504,6 +563,7 @@ async function runWatchdogSweep() {
     await pollVaultEntry(entry);
   }
   saveJson(WATCHED_FILE, watched);
+  await flushWebhookRetries();
 }
 
 function sendJson(res, status, body) {
@@ -594,7 +654,9 @@ const httpServer = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         service: "bell-vault-relayer",
-        version: "4.0.1",
+        version: "4.2.0",
+        vaultVersion: "2.0.0",
+        walletVersion: "4.2.0",
         network: "testnet",
         sponsor: sponsorKp?.publicKey() || null,
         balanceXlm: sponsorBalanceXlm,
@@ -603,6 +665,7 @@ const httpServer = http.createServer(async (req, res) => {
         autoExtendedCount: stats.autoExtendedCount,
         x402PaidCalls: stats.x402PaidCalls || 0,
         watchedCount: watched.length,
+        webhookRetryQueueSize: webhookRetryQueue.length,
         latestLedger,
         telegramConfigured: Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID),
         selfHostable: true,
@@ -862,7 +925,11 @@ const httpServer = http.createServer(async (req, res) => {
           ledgersUntilClaim: w.ledgersUntilClaim ?? null,
           threshold: w.threshold ?? 1,
           guardianCount: w.guardianCount ?? 1,
+          guardianEpoch: w.guardianEpoch ?? 0,
           passkeyEnabled: Boolean(w.passkeyEnabled),
+          yieldAdapterSet: Boolean(w.yieldAdapterSet),
+          yieldDeployed: String(w.yieldDeployed ?? "0"),
+          nextProposalId: Number(w.nextProposalId ?? 1),
           autoExtend: w.autoExtend !== false,
           lastExtendedAt: w.lastExtendedAt || null,
           lastExtendTx: w.lastExtendTx || null,
@@ -1098,6 +1165,9 @@ const httpServer = http.createServer(async (req, res) => {
 
     // Live Stellar DEX Strict-Send Swap Quote (Bidirectional XLM <-> USDC / EURC with raw Horizon path)
     if (req.method === "GET" && url.pathname === "/api/dex/quote") {
+      if (!allowRate(ip, "dex_quote", 60, 5 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: "Rate limit exceeded." });
+      }
       const from = (url.searchParams.get("from") || "XLM").toUpperCase();
       const to = (url.searchParams.get("to") || "USDC").toUpperCase();
       const amount = Number(url.searchParams.get("amount") || "10");
@@ -1407,6 +1477,7 @@ async function boot() {
   stats = loadJson(STATS_FILE, stats);
   watched = loadJson(WATCHED_FILE, []);
   alerts = loadJson(ALERTS_FILE, []);
+webhookRetryQueue = loadJson(WEBHOOK_RETRY_FILE, []);
   x402UsedTxs = loadJson(X402_FILE, []);
   // v4.0.1: durable per-wallet gas quota + periodic in-memory limiter pruning.
   try {

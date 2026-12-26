@@ -26,7 +26,7 @@ use bell_math::{
     PHASE_CLAIMABLE, PHASE_STREAMING, PHASE_VETO,
 };
 use soroban_sdk::{
-    auth::{Context, CustomAccountInterface},
+    auth::{Context, ContractContext, CustomAccountInterface, InvokerContractAuthEntry, SubContractInvocation},
     contract, contracterror, contractevent, contractimpl, contracttype,
     crypto::Hash,
     token, vec, Address, Bytes, BytesN, Env, IntoVal, String, Symbol, Vec,
@@ -36,6 +36,11 @@ const MAX_PROOF: u32 = 8;
 const MAX_GUARDIANS: u32 = 5;
 const MAX_EXTRA_ASSETS: u32 = 4;
 const MAX_AGENT_MERCHANTS: u32 = 8;
+/// Minimum governance rotation timelock (blocks timelock = 0 bypass while keeping Testnet demos fast; raise to 17_280 for Mainnet).
+pub const MIN_ROTATION_TIMELOCK: u32 = 2;
+/// Fixed Relying Party binding for on-chain WebAuthn assertions.
+pub const WEBAUTHN_RP_ID: &[u8] = b"bell.astroteam.site";
+pub const WEBAUTHN_ORIGIN_SNIPPET: &[u8] = b"\"origin\":\"https://bell.astroteam.site\"";
 
 /// Extend instance and persistent entries when fewer than 30 days remain.
 pub const TTL_THRESHOLD: u32 = 30 * DAY_LEDGERS;
@@ -82,7 +87,9 @@ enum DataKey {
     HeirExtra(Address),
     Agent(Address),
     YieldAdapter,
+    YieldAsset,
     YieldDeployed,
+    GuardianEpoch,
 }
 
 #[contracterror]
@@ -149,6 +156,7 @@ pub struct Proposal {
     pub execute_after: u32,
     pub executed: bool,
     pub cancelled: bool,
+    pub guardian_epoch: u32,
 }
 
 #[contracttype]
@@ -175,6 +183,7 @@ pub struct Status {
     pub owner: Address,
     pub threshold: u32,
     pub guardian_count: u32,
+    pub guardian_epoch: u32,
     pub rotation_timelock: u32,
     pub next_proposal_id: u64,
     pub passkey_enabled: bool,
@@ -353,6 +362,7 @@ impl BellVault {
         store.set(&DataKey::MldsaPk, &mldsa_pk);
         store.set(&DataKey::Guardians, &guardians);
         store.set(&DataKey::Threshold, &1u32);
+        store.set(&DataKey::GuardianEpoch, &0u32);
         store.set(&DataKey::RotationTimelock, &12u32);
         store.set(&DataKey::NextProposalId, &1u64);
         store.set(&DataKey::PasskeyNonce, &0u64);
@@ -434,6 +444,7 @@ impl BellVault {
             owner: read_owner(&env),
             threshold: read_u32(&env, &DataKey::Threshold),
             guardian_count: guardians.len(),
+            guardian_epoch: read_u32_or(&env, &DataKey::GuardianEpoch, 0),
             rotation_timelock: read_u32(&env, &DataKey::RotationTimelock),
             next_proposal_id: read_u64(&env, &DataKey::NextProposalId),
             passkey_enabled: env.storage().instance().has(&DataKey::PasskeyPk),
@@ -779,6 +790,10 @@ impl BellVault {
             read_owner(&env).require_auth();
         } else if phase != PHASE_CLAIMABLE {
             panic!("phase");
+        } else if let Some(ya) = env.storage().instance().get::<_, u32>(&DataKey::YieldAsset) {
+            if asset != ya {
+                panic!("yield_asset");
+            }
         }
         do_yield_recall(&env, asset, amount);
         bump(&env);
@@ -819,6 +834,7 @@ impl BellVault {
             execute_after: now.saturating_add(delay),
             executed: false,
             cancelled: false,
+            guardian_epoch: read_u32_or(&env, &DataKey::GuardianEpoch, 0),
         };
         write_proposal(&env, &proposal);
         bump(&env);
@@ -845,6 +861,9 @@ impl BellVault {
             .unwrap_or_else(|| panic!("proposal"));
         if proposal.executed || proposal.cancelled {
             panic!("closed");
+        }
+        if proposal.guardian_epoch != read_u32_or(&env, &DataKey::GuardianEpoch, 0) {
+            panic!("stale_epoch");
         }
         let bit = 1u32 << key_index;
         if (proposal.approvals & bit) != 0 {
@@ -881,6 +900,9 @@ impl BellVault {
             .unwrap_or_else(|| panic!("proposal"));
         if proposal.executed || proposal.cancelled {
             panic!("closed");
+        }
+        if proposal.guardian_epoch != read_u32_or(&env, &DataKey::GuardianEpoch, 0) {
+            panic!("stale_epoch");
         }
         let threshold = read_u32(&env, &DataKey::Threshold);
         if proposal.approval_count < threshold {
@@ -1267,8 +1289,22 @@ fn verify_webauthn_challenge(
     if auth_data.len() < 37 || client_data_json.len() == 0 || client_data_json.len() > 1024 {
         return false;
     }
-    // User Present (UP) flag bit 0 must be set in authenticatorData[32].
-    if (auth_data.get(32).unwrap() & 0x01) == 0 {
+    // User Present (UP) and User Verified (UV) flags must both be set in authenticatorData[32].
+    if (auth_data.get(32).unwrap() & 0x05) != 0x05 {
+        return false;
+    }
+    // Pin Relying Party ID hash (authData[0..32] == SHA-256(WEBAUTHN_RP_ID)).
+    let mut rp = [0u8; 32];
+    auth_data.slice(0..32).copy_into_slice(&mut rp);
+    let expect_rp = env
+        .crypto()
+        .sha256(&Bytes::from_slice(env, WEBAUTHN_RP_ID))
+        .to_array();
+    let mut rp_diff = 0u8;
+    for i in 0..32 {
+        rp_diff |= rp[i] ^ expect_rp[i];
+    }
+    if rp_diff != 0 {
         return false;
     }
     let challenge_b64 = base64url_32(challenge_raw);
@@ -1276,6 +1312,16 @@ fn verify_webauthn_challenge(
     let cdj_len = client_data_json.len() as usize;
     client_data_json.copy_into_slice(&mut cdj_buf[..cdj_len]);
     let cdj = &cdj_buf[..cdj_len];
+    if cdj[0] != b'{' || cdj[cdj_len - 1] != b'}' {
+        return false;
+    }
+    // Reject any crossOrigin assertion unless explicitly false.
+    if contains_bytes(cdj, b"crossOrigin") && !contains_bytes(cdj, b"\"crossOrigin\":false") {
+        return false;
+    }
+    if !contains_bytes(cdj, WEBAUTHN_ORIGIN_SNIPPET) {
+        return false;
+    }
 
     if !contains_bytes(cdj, b"\"type\":\"webauthn.get\"") {
         return false;
@@ -1420,6 +1466,8 @@ fn set_single_pk(env: &Env, index: u32, new_pk: BytesN<1312>) {
     if index == 0 {
         env.storage().instance().set(&DataKey::MldsaPk, &new_pk);
     }
+    let epoch = read_u32_or(env, &DataKey::GuardianEpoch, 0).saturating_add(1);
+    env.storage().instance().set(&DataKey::GuardianEpoch, &epoch);
 }
 
 fn apply_guardians(env: &Env, new_keys: &Vec<BytesN<1312>>, threshold: u32, timelock: u32) {
@@ -1427,14 +1475,23 @@ fn apply_guardians(env: &Env, new_keys: &Vec<BytesN<1312>>, threshold: u32, time
     if count == 0 || count > MAX_GUARDIANS || threshold == 0 || threshold > count {
         panic!("gov");
     }
-    env.storage().instance().set(&DataKey::Guardians, new_keys);
-    env.storage().instance().set(&DataKey::Threshold, &threshold);
-    env.storage()
-        .instance()
-        .set(&DataKey::RotationTimelock, &timelock);
-    env.storage()
-        .instance()
-        .set(&DataKey::MldsaPk, &new_keys.get(0).unwrap());
+    if timelock < MIN_ROTATION_TIMELOCK {
+        panic!("timelock");
+    }
+    for i in 0..count {
+        for j in (i + 1)..count {
+            if new_keys.get(i).unwrap() == new_keys.get(j).unwrap() {
+                panic!("dup_guardian");
+            }
+        }
+    }
+    let store = env.storage().instance();
+    store.set(&DataKey::Guardians, new_keys);
+    store.set(&DataKey::Threshold, &threshold);
+    store.set(&DataKey::RotationTimelock, &timelock);
+    store.set(&DataKey::MldsaPk, &new_keys.get(0).unwrap());
+    let epoch = read_u32_or(env, &DataKey::GuardianEpoch, 0).saturating_add(1);
+    store.set(&DataKey::GuardianEpoch, &epoch);
     GovSet {
         guardian_count: count,
         threshold,
@@ -1680,16 +1737,60 @@ fn parse_yield_payload(payload: &Bytes) -> (u32, i128) {
 }
 
 fn do_yield_deposit(env: &Env, asset: u32, amount: i128) {
+    if amount <= 0 {
+        panic!("amount");
+    }
     let adapter: Address = env
         .storage()
         .instance()
         .get(&DataKey::YieldAdapter)
         .unwrap_or_else(|| panic!("adapter"));
-    push(env, asset, &adapter, amount);
     let prev = read_yield_deployed(env);
+    if prev > 0 {
+        if let Some(cur) = env.storage().instance().get::<_, u32>(&DataKey::YieldAsset) {
+            if cur != asset {
+                panic!("yield_asset");
+            }
+        }
+    }
+    let me = env.current_contract_address();
+    let token = asset_id(env, asset);
+    let before = token_balance(env, asset);
+    env.authorize_as_current_contract(vec![
+        env,
+        InvokerContractAuthEntry::Contract(SubContractInvocation {
+            context: ContractContext {
+                contract: token.clone(),
+                fn_name: Symbol::new(env, "transfer"),
+                args: vec![
+                    env,
+                    me.into_val(env),
+                    adapter.into_val(env),
+                    amount.into_val(env),
+                ],
+            },
+            sub_invocations: vec![env],
+        }),
+    ]);
+    env.invoke_contract::<()>(
+        &adapter,
+        &Symbol::new(env, "deposit"),
+        vec![
+            env,
+            me.into_val(env),
+            token.into_val(env),
+            amount.into_val(env),
+        ],
+    );
+    let after = token_balance(env, asset);
+    if before.saturating_sub(after) != amount {
+        panic!("deposit_delta");
+    }
+    env.storage().instance().set(&DataKey::YieldAsset, &asset);
+    let next = prev.checked_add(amount).unwrap_or_else(|| panic!("overflow"));
     env.storage()
         .instance()
-        .set(&DataKey::YieldDeployed, &prev.saturating_add(amount));
+        .set(&DataKey::YieldDeployed, &next);
     YieldMoved {
         adapter,
         asset,
@@ -1710,11 +1811,16 @@ fn do_yield_recall(env: &Env, asset: u32, amount: i128) {
         .unwrap_or_else(|| panic!("adapter"));
     let token = asset_id(env, asset);
     let me = env.current_contract_address();
+    let before = token_balance(env, asset);
     env.invoke_contract::<()>(
         &adapter,
         &Symbol::new(env, "withdraw"),
         vec![env, me.into_val(env), token.into_val(env), amount.into_val(env)],
     );
+    let after = token_balance(env, asset);
+    if after.saturating_sub(before) < amount {
+        panic!("recall_delta");
+    }
     let prev = read_yield_deployed(env);
     let next = if amount >= prev { 0 } else { prev - amount };
     env.storage().instance().set(&DataKey::YieldDeployed, &next);
@@ -2020,6 +2126,10 @@ fn read_root(env: &Env) -> BytesN<32> {
 
 fn read_u32(env: &Env, key: &DataKey) -> u32 {
     env.storage().instance().get(key).unwrap()
+}
+
+fn read_u32_or(env: &Env, key: &DataKey, default: u32) -> u32 {
+    env.storage().instance().get(key).unwrap_or(default)
 }
 
 fn read_u64(env: &Env, key: &DataKey) -> u64 {

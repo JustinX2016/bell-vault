@@ -532,6 +532,7 @@ async function main() {
   );
 
   const deployment = {
+    version: "2.0.0",
     network: "testnet",
     networkPassphrase: PASSPHRASE,
     rpc: RPC_URL,
@@ -548,6 +549,7 @@ async function main() {
     path.join(root, "web", "config.js"),
     `export const CONFIG = ${JSON.stringify(
       {
+        version: "2.0.0",
         rpc: RPC_URL,
         networkPassphrase: PASSPHRASE,
         contractId,

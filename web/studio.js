@@ -500,7 +500,7 @@ export function initStudio({ onVaultReady, getComputedRoot, toast, refreshWatchd
     toast?.("Encrypted backup restored!");
   }));
 
-  // 1. Launch personal live Testnet Vault (v1.0.0)
+  // 1. Launch personal live Testnet Vault (v2.0.0)
   el("st-launch").addEventListener("click", () => guard(async () => {
     const sdk = getSdk();
     if (!CONFIG.wasmHash) throw new Error("Missing wasmHash in web/config.js");
@@ -530,13 +530,13 @@ export function initStudio({ onVaultReady, getComputedRoot, toast, refreshWatchd
     log(`2/4 Funding ${owner.publicKey().slice(0, 10)}… via Friendbot…`);
     await fundTestnet(owner.publicKey());
 
-    log("3/4 Deploying personal Bell Vault v1.0.0 from attested Wasm hash…");
+    log("3/4 Deploying personal Bell Vault v2.0.0 from attested Wasm hash…");
     const salt = crypto.getRandomValues(new Uint8Array(32));
     const created = await submitSoroban(
       owner,
       [sdk.Operation.createCustomContract({ address: new sdk.Address(owner.publicKey()), wasmHash: hexToBytes(CONFIG.wasmHash), salt })],
       log,
-      "Deploy personal Bell Vault v1.0.0",
+      "Deploy personal Bell Vault v2.0.0",
     );
     const retval = created.returnValue ?? created.result?.retval;
     const rawId = sdk.scValToNative(retval);
@@ -571,7 +571,7 @@ export function initStudio({ onVaultReady, getComputedRoot, toast, refreshWatchd
       log,
       "deposit(25 XLM)",
     );
-    toast?.("Live Bell Vault v1.0.0 ready!");
+    toast?.("Live Bell Vault v2.0.0 ready!");
   }));
 
   // Group A: Daily & Gasless TTL
@@ -638,7 +638,7 @@ export function initStudio({ onVaultReady, getComputedRoot, toast, refreshWatchd
         rp: { name: "Bell Vault", id: location.hostname },
         user: { id: crypto.getRandomValues(new Uint8Array(16)), name: `owner-${state.vaultId.slice(0, 8)}@bell.astroteam.site`, displayName: "Bell Vault Owner" },
         pubKeyCredParams: [{ type: "public-key", alg: -7 }],
-        authenticatorSelection: { userVerification: "preferred" },
+        authenticatorSelection: { userVerification: "required" },
         challenge: crypto.getRandomValues(new Uint8Array(32)),
         timeout: 60000,
       },
@@ -665,7 +665,7 @@ export function initStudio({ onVaultReady, getComputedRoot, toast, refreshWatchd
     const challenge = await sha256(msg);
     log("Prompting WebAuthn Passkey for TRUE GASLESS check_in_webauthn…");
     const assertion = await navigator.credentials.get({
-      publicKey: { challenge, rpId: location.hostname, allowCredentials: [{ id: state.webauthnCredId, type: "public-key" }], userVerification: "preferred", timeout: 60000 },
+      publicKey: { challenge, rpId: location.hostname, allowCredentials: [{ id: state.webauthnCredId, type: "public-key" }], userVerification: "required", timeout: 60000 },
     });
     const authData = new Uint8Array(assertion.response.authenticatorData);
     const clientDataJSON = new Uint8Array(assertion.response.clientDataJSON);

@@ -1,5 +1,20 @@
-import { CONFIG } from "./config.js?v=1.0.0";
-import { initStudio } from "./studio.js?v=1.0.0";
+import { CONFIG } from "./config.js?v=2.0.0";
+import { initStudio } from "./studio.js?v=2.0.0";
+
+const ACTION_NAMES = {
+  1: "WITHDRAW",
+  2: "SET_ROOT",
+  3: "ROTATE_DAILY",
+  4: "ROTATE_MLDSA",
+  5: "ABORT",
+  6: "SET_GUARDIANS",
+  7: "SET_PASSKEY",
+  9: "ADD_ASSET",
+  10: "SET_AGENT",
+  11: "SET_YIELD_ADAPTER",
+  12: "YIELD_DEPOSIT",
+  13: "YIELD_WITHDRAW",
+};
 
 const EXPERT_BASE = "https://stellar.expert/explorer/testnet";
 const LEDGER_SECONDS = 5;
@@ -64,7 +79,7 @@ const I18N = {
     cta_studio: "Launch Interactive Vault",
     cta_console: "Inspect Live Contract",
     st_h: "Sign Real ML-DSA-44 & Passkey Transactions in Your Browser",
-    st_p: "Generates an ephemeral Testnet account (Friendbot) + real FIPS 204 ML-DSA-44 keypair via local @noble/post-quantum, deploys your own v0.3.0 Bell Vault, and submits real Protocol 30 transactions.",
+    st_p: "Generates an ephemeral Testnet account (Friendbot) + real FIPS 204 ML-DSA-44 keypair via local @noble/post-quantum, deploys your own v2.0.0 Bell Vault, and submits real Protocol 30 transactions.",
     st_launch_btn: "Launch My Testnet Vault",
     cta_sim: "Try Simulator",
     cta_sec: "See Security Model",
@@ -173,7 +188,7 @@ const I18N = {
     cta_studio: "Chạy Két Tương Tác Live",
     cta_console: "Xem Contract Live",
     st_h: "Ký ML-DSA-44 & Passkey thật ngay trên trình duyệt",
-    st_p: "Tự tạo ví Testnet (Friendbot) + cặp khóa FIPS 204 ML-DSA-44 bằng @noble/post-quantum cục bộ, deploy Bell Vault v0.3.0 riêng của bạn và gửi giao dịch thật lên Protocol 30.",
+    st_p: "Tự tạo ví Testnet (Friendbot) + cặp khóa FIPS 204 ML-DSA-44 bằng @noble/post-quantum cục bộ, deploy Bell Vault v2.0.0 riêng của bạn và gửi giao dịch thật lên Protocol 30.",
     st_launch_btn: "Khởi tạo Két Testnet của tôi",
     cta_sim: "Thử mô phỏng",
     cta_sec: "Xem cơ chế bảo mật",
@@ -430,7 +445,7 @@ async function read(contractId) {
   if (status.threshold !== undefined) {
     const mode = Number(status.threshold) > 1 ? "Institutional" : "Solo Fast-Path";
     el("gov").textContent = `${status.threshold}-of-${status.guardian_count} (${mode})`;
-    el("gov-sub").textContent = `timelock: ${status.rotation_timelock} ledgers`;
+    el("gov-sub").textContent = `timelock: ${status.rotation_timelock} ledgers · epoch ${status.guardian_epoch ?? 0}`;
   }
   if (status.passkey_enabled !== undefined) {
     el("passkey").textContent = status.passkey_enabled ? "Enabled (P-256)" : "Not Registered";
@@ -446,6 +461,152 @@ async function read(contractId) {
     el("smart-acct-sub").textContent = `${totalAssets} SEP-41 assets · ${yieldTxt}`;
   }
   el("live-note").textContent = PHASE_WHY[lang][phaseName] ?? "";
+  loadProposals(contractId, status).catch(() => {});
+}
+
+async function loadProposals(contractId, status) {
+  const listEl = el("prop-list");
+  if (!listEl) return;
+  const nextId = Number(status.next_proposal_id || 1);
+  if (nextId <= 1) {
+    listEl.replaceChildren();
+    const empty = document.createElement("div");
+    empty.className = "wd-item";
+    const sub = document.createElement("div");
+    sub.className = "wd-sub";
+    sub.textContent = "No governance proposals submitted on this vault yet.";
+    empty.appendChild(sub);
+    listEl.appendChild(empty);
+    return;
+  }
+  const sdk = getSdk();
+  const threshold = Number(status.threshold || 1);
+  const currentEpoch = Number(status.guardian_epoch ?? 0);
+  const ledger = Number(status.ledger || 0);
+  const start = Math.max(1, nextId - 6);
+  const rows = [];
+  for (let id = nextId - 1; id >= start; id -= 1) {
+    try {
+      const p = await simulateCall(contractId, "get_proposal", [
+        sdk.xdr.ScVal.scvU64(sdk.xdr.Uint64.fromString(String(id))),
+      ]);
+      if (p) rows.push(p);
+    } catch {}
+  }
+  listEl.replaceChildren();
+  if (!rows.length) {
+    const empty = document.createElement("div");
+    empty.className = "wd-item";
+    const sub = document.createElement("div");
+    sub.className = "wd-sub";
+    sub.textContent = "No readable proposal records found (may be archived or pruned).";
+    empty.appendChild(sub);
+    listEl.appendChild(empty);
+    return;
+  }
+  for (const p of rows) {
+    const card = document.createElement("div");
+    card.className = "wd-item prop-card";
+    const head = document.createElement("div");
+    head.className = "wd-head";
+    const title = document.createElement("strong");
+    const actionName = ACTION_NAMES[Number(p.action)] || `ACTION_${p.action}`;
+    title.textContent = `#${p.id} · ${actionName}`;
+    const stateBadge = document.createElement("span");
+    let stateLabel = "Ready to Execute";
+    let stateCls = "phase-Active";
+    const pEpoch = Number(p.guardian_epoch ?? 0);
+    const execAfter = Number(p.execute_after ?? 0);
+    const approvals = Number(p.approval_count ?? 0);
+    if (p.executed) {
+      stateLabel = "Executed";
+      stateCls = "phase-Active";
+    } else if (p.cancelled) {
+      stateLabel = "Cancelled";
+      stateCls = "phase-Veto";
+    } else if (pEpoch !== currentEpoch) {
+      stateLabel = "Stale Epoch";
+      stateCls = "phase-Veto";
+    } else if (approvals < threshold) {
+      stateLabel = `Awaiting Quorum (${approvals}/${threshold})`;
+      stateCls = "phase-Claimable";
+    } else if (ledger < execAfter) {
+      const left = execAfter - ledger;
+      stateLabel = `Timelock: ${left} ledgers (~${left * LEDGER_SECONDS}s)`;
+      stateCls = "phase-Claimable";
+    }
+    stateBadge.className = `phase-badge prop-state ${stateCls}`;
+    stateBadge.textContent = stateLabel;
+    head.append(title, stateBadge);
+    const meta = document.createElement("div");
+    meta.className = "wd-sub";
+    meta.textContent = `Approvals: ${approvals} / ${threshold} · Epoch: ${pEpoch} (live: ${currentEpoch}) · Execute after L${execAfter}`;
+    card.append(head, meta);
+    listEl.appendChild(card);
+  }
+}
+
+async function readAgentPolicy(contractId, agentAddr) {
+  const out = el("agent-policy-out");
+  if (!out) return;
+  if (!contractId || !contractId.startsWith("C")) {
+    out.replaceChildren();
+    const p = document.createElement("div");
+    p.className = "wd-sub";
+    p.textContent = "Load a valid Bell Vault (C…) contract first.";
+    out.appendChild(p);
+    return;
+  }
+  if (!agentAddr || (!agentAddr.startsWith("G") && !agentAddr.startsWith("C"))) {
+    out.replaceChildren();
+    const p = document.createElement("div");
+    p.className = "wd-sub";
+    p.textContent = "Enter a valid agent address (G… or C…).";
+    out.appendChild(p);
+    return;
+  }
+  out.replaceChildren();
+  const loading = document.createElement("div");
+  loading.className = "wd-sub";
+  loading.textContent = "Querying on-chain AgentPolicy…";
+  out.appendChild(loading);
+  const sdk = getSdk();
+  const policy = await simulateCall(contractId, "get_agent_policy", [sdk.Address.fromString(agentAddr).toScVal()]);
+  out.replaceChildren();
+  if (!policy) {
+    const empty = document.createElement("div");
+    empty.className = "wd-sub";
+    empty.textContent = "No AI Agent policy registered for this address on this vault.";
+    out.appendChild(empty);
+    return;
+  }
+  const code = CONFIG.assetCode || "BELL";
+  const spent = BigInt(policy.spent ?? 0);
+  const limit = BigInt(policy.limit ?? 1);
+  const pct = limit > 0n ? Math.min(100, Number((spent * 100n) / limit)) : 0;
+  const head = document.createElement("div");
+  head.className = "wd-head";
+  const title = document.createElement("strong");
+  title.textContent = `${agentAddr.slice(0, 8)}…${agentAddr.slice(-6)}`;
+  const badge = document.createElement("span");
+  badge.className = `phase-badge ${policy.enabled ? "phase-Active" : "phase-Veto"}`;
+  badge.textContent = policy.enabled ? "Active" : "Revoked";
+  head.append(title, badge);
+  const meter = document.createElement("div");
+  meter.className = `progress ${pct >= 90 ? "danger" : pct >= 60 ? "warn" : "ok"}`;
+  meter.style.marginTop = "8px";
+  const bar = document.createElement("span");
+  bar.style.width = `${pct}%`;
+  meter.appendChild(bar);
+  const info = document.createElement("div");
+  info.className = "wd-sub";
+  info.style.marginTop = "6px";
+  info.textContent = `Spent: ${fmtAmount(spent, code)} / ${fmtAmount(limit, code)} · Window: ${policy.window_ledgers} ledgers · Epoch: ${policy.spent_epoch}`;
+  const merchants = document.createElement("div");
+  merchants.className = "wd-sub agent-merchants";
+  const allowed = Array.isArray(policy.allowed_recipients) ? policy.allowed_recipients.map(String) : [];
+  merchants.textContent = allowed.length ? `Allowed merchants (${allowed.length}): ${allowed.map((a) => `${a.slice(0, 6)}…${a.slice(-4)}`).join(", ")}` : "Allowed merchants: unrestricted (any recipient)";
+  out.append(head, meter, info, merchants);
 }
 function countdownText(phaseIdx, ledger, last, period, veto) {
   const vetoAt = last + period;
@@ -639,7 +800,13 @@ async function loadRelayerAndWatchdog() {
     const health = await hRes.json();
     const wd = await wRes.json();
 
-    if (el("rel-status")) el("rel-status").textContent = health.ok ? `Online · L${health.latestLedger || "—"}` : "Offline";
+    if (el("rel-status")) {
+      const vers = health.vaultVersion || health.walletVersion
+        ? ` · Vault v${health.vaultVersion || "—"} / Wallet v${health.walletVersion || "—"}`
+        : "";
+      const retries = Number(health.webhookRetryQueueSize ?? 0);
+      el("rel-status").textContent = health.ok ? `Online · L${health.latestLedger || "—"}${vers} · retries: ${retries}` : "Offline";
+    }
     if (el("rel-balance")) el("rel-balance").textContent = `${health.balanceXlm} XLM (${health.sponsor?.slice(0, 6)}…)`;
     if (el("rel-count")) el("rel-count").textContent = `${health.sponsoredCount} gasless txs`;
     if (el("rel-ext")) el("rel-ext").textContent = `${health.autoExtendedCount} auto-extends`;
@@ -666,7 +833,11 @@ async function loadRelayerAndWatchdog() {
         s2.textContent = String(w.message || "Monitoring…");
         const s3 = document.createElement("div");
         s3.className = "wd-sub";
-        s3.textContent = `Gov: ${Number(w.threshold || 1)}-of-${Number(w.guardianCount || 1)} · Passkey: ${w.passkeyEnabled ? "ON" : "OFF"} · Auto-TTL: ${w.autoExtend ? "ON" : "OFF"}`;
+        const cd = w.ledgersUntilVeto != null
+          ? `Veto in ${w.ledgersUntilVeto}L · Claim in ${w.ledgersUntilClaim ?? "—"}L`
+          : "Countdown pending";
+        const yieldInfo = w.yieldAdapterSet ? `Yield: ${w.yieldDeployed || 0}` : "Yield: off";
+        s3.textContent = `${cd} · Gov: ${Number(w.threshold || 1)}-of-${Number(w.guardianCount || 1)} (ep ${Number(w.guardianEpoch ?? 0)}) · Passkey: ${w.passkeyEnabled ? "ON" : "OFF"} · ${yieldInfo} · Auto-TTL: ${w.autoExtend ? "ON" : "OFF"}`;
         div.append(head, s1, s2, s3);
         listEl.appendChild(div);
       }
@@ -881,3 +1052,24 @@ initStudio({
     });
   }
 })();
+
+// Phase 2: Agent Policy Inspector + Open in Bell Wallet Web App bridge
+el("agent-look")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const vaultId = (el("contract")?.value || CONFIG.contractId || "").trim();
+  const agentAddr = (el("agent-addr")?.value || "").trim();
+  readAgentPolicy(vaultId, agentAddr).catch((err) => {
+    const out = el("agent-policy-out");
+    if (out) out.textContent = err?.message || "Failed to read agent policy.";
+  });
+});
+
+el("btn-import-bell-wallet")?.addEventListener("click", () => {
+  const vaultId = (el("contract")?.value || CONFIG.contractId || "").trim();
+  if (vaultId && navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(vaultId).catch(() => {});
+  }
+  toast("Copied Vault ID — opening Bell Wallet Web App");
+  const target = vaultId ? `/wallet/app/?vault=${encodeURIComponent(vaultId)}` : "/wallet/app/";
+  window.open(target, "_blank", "noopener,noreferrer");
+});

@@ -990,3 +990,15 @@ footer a { color: #93c5fd; text-decoration: none; }
   .matrix-table th, .matrix-table td { padding: 8px 6px; }
   .slider-ticks { font-size: 10px; }
 }
+
+/* --- Phase 2: Governance Proposals Timeline & AI Agent Policy Inspector --- */
+.prop-card { border-left: 3px solid var(--accent, #3b82f6); }
+.prop-state { white-space: nowrap; font-size: 11px; }
+.agent-box {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+  background: rgba(15, 23, 42, 0.45);
+}
+.agent-merchants { word-break: break-all; margin-top: 4px; }
