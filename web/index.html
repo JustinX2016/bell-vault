@@ -3,8 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Bell Vault — Post-Quantum Custody on Stellar Protocol 30</title>
-  <meta name="description" content="Post-quantum custody, 2-of-3 ML-DSA-44 governance, browser WebAuthn Passkey check-in, and private Merkle inheritance on Stellar Protocol 30.">
+  <title>Bell Vault &amp; Bell Wallet v4.2.0 — Post-Quantum Custody on Stellar Protocol 30</title>
+  <meta name="description" content="Bell Wallet v4.2.0 (Standard G… + Quantum Vault C…) and Bell Vault Protocol 30: post-quantum ML-DSA-44 custody, 2-of-3 governance, gasless WebAuthn Passkey check-ins, and Merkle inheritance on Stellar.">
+  <link rel="canonical" href="https://bell.astroteam.site/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Bell Wallet v4.2.0 &amp; Bell Vault — Post-Quantum Custody on Stellar">
+  <meta property="og:description" content="Standard (G…) wallet + opt-in Quantum Vault (C…) enforcing FIPS 204 ML-DSA-44, anti-phishing caps, and gasless Passkey check-ins on Stellar Protocol 30.">
+  <meta property="og:url" content="https://bell.astroteam.site/">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Bell Wallet v4.2.0 &amp; Bell Vault">
+  <meta name="twitter:description" content="Post-quantum ML-DSA-44 custody on Stellar Protocol 30 — live on Testnet.">
   <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
   <link rel="stylesheet" href="./styles.css?v=1.0.0">
 </head>
@@ -20,7 +28,9 @@
         <a href="#solutions" data-i18n="nav_solutions">Security</a>
         <a href="#simulator" data-i18n="nav_sim">Simulator</a>
         <a href="#live" data-i18n="nav_live">Live Studio</a>
-        <a href="/wallet/" style="color:#7dd3fc;">Bell Wallet ↗</a>
+        <a href="/wallet/" style="color:#7dd3fc;">Bell Wallet v4.2 ↗</a>
+        <a href="/wallet/app/">Web App ↗</a>
+        <a href="/wallet/downloads/bell-wallet-extension-v4.2.0-cws.zip" download>Extension</a>
       </nav>
       <div style="display:flex;align-items:center;gap:8px;">
         <button type="button" class="btn ghost sm" id="btn-bell-ext" style="white-space:nowrap;">Connect Bell Wallet</button>
@@ -43,10 +53,18 @@
             Daily spending stays inside a fixed budget window. High-value moves require native ML-DSA-44 verification, 2-of-3 governance with timelock, and gasless WebAuthn Passkey check-ins.
           </p>
           <div class="hero-actions">
-            <a class="btn" href="#live" data-open-tab="studio" data-i18n="cta_studio">Launch Interactive Vault</a>
-            <a class="btn ghost" href="#architecture" data-i18n="cta_bp">See Feature Blueprints</a>
+            <a class="btn" href="/wallet/app/">Open Web App v4.2</a>
+            <a class="btn ghost" href="/wallet/downloads/bell-wallet-extension-v4.2.0-cws.zip" download>Download Extension</a>
+            <a class="btn ghost" href="#live" data-open-tab="studio" data-i18n="cta_studio">Launch Interactive Vault</a>
             <button type="button" class="btn ghost" id="btn-bell-ext-sign" style="display:none;">Verify PQ Sign (Bell Wallet)</button>
           </div>
+          <p class="mono" style="margin:12px 0 0;font-size:11.5px;color:#94a3b8;">
+            Live v4.2.0 reference vault:
+            <a href="https://stellar.expert/explorer/testnet/contract/CDUC2GFLDAUHLWMJXWR5AQOO5W2EOWYXVT2Q5CJMAX37OLFJG4ABUPAJ" target="_blank" rel="noreferrer" style="color:#7dd3fc;">CDUC2GFL…UPAJ ↗</a>
+            · yield:
+            <a href="https://stellar.expert/explorer/testnet/contract/CABF2DFZHXGYXIOF26FLN2GCP72RIOP45LV2YO54KKQLKIQRO4WEVFLA" target="_blank" rel="noreferrer" style="color:#7dd3fc;">CABF2DFZ…VFLA ↗</a>
+            · wasm <code>764807a1…</code> (v4.0.1)
+          </p>
           <p id="bell-ext-banner" class="mono" style="margin:10px 0 0;font-size:12px;color:#7dd3fc;display:none;"></p>
         </div>
 
