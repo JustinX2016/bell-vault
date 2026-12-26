@@ -21,6 +21,7 @@ const NETWORK_PASSPHRASE = process.env.NETWORK_PASSPHRASE || Networks.TESTNET;
 const DATA_DIR = process.env.DATA_DIR || path.resolve("./data");
 const POLL_INTERVAL_MS = Number(process.env.POLL_INTERVAL_MS || 60_000);
 const AUTO_EXTEND_INTERVAL_MS = Number(process.env.AUTO_EXTEND_INTERVAL_MS || 12 * 3600_000);
+const MAX_SPONSOR_PER_WALLET_DAY = Number(process.env.MAX_SPONSOR_PER_WALLET_DAY || 20);
 const FEE = "25000000";
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || "";
@@ -64,6 +65,17 @@ function allowRate(ip, bucket, maxHits, windowMs) {
   }
   list.push(now);
   rateBuckets.set(key, list);
+  return true;
+}
+
+// Per-wallet 24h gas quota guard (prevents a single malicious contract from draining sponsor balance)
+const walletQuotaMap = new Map();
+function allowWalletGasQuota(walletId) {
+  const dayKey = `${walletId}:${new Date().toISOString().slice(0, 10)}`;
+  const count = walletQuotaMap.get(dayKey) || 0;
+  if (count >= MAX_SPONSOR_PER_WALLET_DAY) return false;
+  walletQuotaMap.set(dayKey, count + 1);
+  if (walletQuotaMap.size > 5000) walletQuotaMap.clear();
   return true;
 }
 
@@ -461,21 +473,91 @@ const httpServer = http.createServer(async (req, res) => {
     if (req.method === "POST" && !isAllowedOrigin(req)) {
       return sendJson(res, 403, { ok: false, error: "Forbidden cross-origin request" });
     }
-    if (req.method === "GET" && (url.pathname === "/api/health" || url.pathname === "/health")) {
+    if (req.method === "GET" && (url.pathname === "/api/health" || url.pathname === "/health" || url.pathname === "/api/status")) {
       return sendJson(res, 200, {
         ok: true,
         service: "bell-vault-relayer",
-        version: "2.2.0",
+        version: "3.0.0",
         network: "testnet",
         sponsor: sponsorKp?.publicKey() || null,
         balanceXlm: sponsorBalanceXlm,
+        perWalletDailyQuota: MAX_SPONSOR_PER_WALLET_DAY,
         sponsoredCount: stats.sponsoredCount,
         autoExtendedCount: stats.autoExtendedCount,
         x402PaidCalls: stats.x402PaidCalls || 0,
         watchedCount: watched.length,
         latestLedger,
         telegramConfigured: Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID),
+        selfHostable: true,
         uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
+      });
+    }
+
+    // Real Persistent On-Chain Transaction & Operation History from Stellar Horizon
+    if (req.method === "GET" && url.pathname === "/api/history") {
+      const account = (url.searchParams.get("account") || "").trim();
+      const limit = Math.min(25, Math.max(1, Number(url.searchParams.get("limit") || 15)));
+      if (!/^G[A-Z2-7]{55}$/.test(account)) {
+        return sendJson(res, 400, { ok: false, error: "Invalid Stellar G-account address" });
+      }
+      const r = await fetch(`${HORIZON_URL}/accounts/${encodeURIComponent(account)}/operations?order=desc&limit=${limit}`, {
+        signal: AbortSignal.timeout(7000),
+      });
+      if (r.status === 404) {
+        return sendJson(res, 200, { ok: true, account, items: [] });
+      }
+      if (!r.ok) {
+        return sendJson(res, 502, { ok: false, error: `Horizon returned HTTP ${r.status}` });
+      }
+      const data = await r.json();
+      const records = data?._embedded?.records || [];
+      const items = records.map((op) => ({
+        id: op.id,
+        hash: op.transaction_hash,
+        type: op.type,
+        fn: op.function || null,
+        amount: op.amount || op.starting_balance || null,
+        asset: op.asset_type === "native" ? "XLM" : (op.asset_code || "XLM"),
+        from: op.from || op.funder || op.source_account || "",
+        to: op.to || op.account || "",
+        createdAt: op.created_at,
+        successful: op.transaction_successful !== false,
+        explorerUrl: `https://stellar.expert/explorer/testnet/tx/${op.transaction_hash}`,
+      }));
+      return sendJson(res, 200, { ok: true, account, count: items.length, items });
+    }
+
+    // SSRF-Safe Stellar SEP-2 Federation Address Resolver (name*domain.com -> G...)
+    if (req.method === "GET" && url.pathname === "/api/federation") {
+      const q = (url.searchParams.get("q") || "").trim();
+      const m = q.match(/^([a-zA-Z0-9._-]{1,64})\*([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})$/);
+      if (!m) {
+        return sendJson(res, 400, { ok: false, error: "Invalid Federation address (expected user*domain.com)" });
+      }
+      const domain = m[2].toLowerCase();
+      const tomlUrl = `https://${domain}/.well-known/stellar.toml`;
+      if (!isSafeWebhookUrl(tomlUrl)) {
+        return sendJson(res, 400, { ok: false, error: "Blocked private/internal Federation domain" });
+      }
+      const tr = await fetch(tomlUrl, { redirect: "error", signal: AbortSignal.timeout(5000) });
+      if (!tr.ok) return sendJson(res, 404, { ok: false, error: `Could not read ${domain} stellar.toml (${tr.status})` });
+      const toml = await tr.text();
+      const fm = toml.match(/FEDERATION_SERVER\s*=\s*"([^"]+)"/);
+      if (!fm || !isSafeWebhookUrl(fm[1])) {
+        return sendJson(res, 404, { ok: false, error: `${domain} does not advertise a public HTTPS FEDERATION_SERVER` });
+      }
+      const fedUrl = `${fm[1]}${fm[1].includes("?") ? "&" : "?"}q=${encodeURIComponent(q)}&type=name`;
+      const fr = await fetch(fedUrl, { redirect: "error", signal: AbortSignal.timeout(5000) });
+      const fd = await fr.json().catch(() => ({}));
+      if (!fr.ok || !ADDRESS_RE.test(fd.account_id || "")) {
+        return sendJson(res, 404, { ok: false, error: fd.detail || "Federation account not found" });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        stellar_address: fd.stellar_address || q,
+        account_id: fd.account_id,
+        memo: fd.memo || "",
+        memo_type: fd.memo_type || "",
       });
     }
 
@@ -486,6 +568,9 @@ const httpServer = http.createServer(async (req, res) => {
       const body = await readBody(req);
       if (!CONTRACT_RE.test(body.vaultId || "")) {
         return sendJson(res, 400, { ok: false, error: "Invalid Bell Vault contract ID" });
+      }
+      if (!allowWalletGasQuota(body.vaultId)) {
+        return sendJson(res, 429, { ok: false, error: `Daily per-wallet gas quota (${MAX_SPONSOR_PER_WALLET_DAY} TX/day) reached` });
       }
       const authData = scBytes(body.authDataHex, 256);
       const clientData = scBytes(body.clientDataJsonHex, 1024);
@@ -505,6 +590,9 @@ const httpServer = http.createServer(async (req, res) => {
       if (!CONTRACT_RE.test(body.vaultId || "")) {
         return sendJson(res, 400, { ok: false, error: "Invalid Bell Vault contract ID" });
       }
+      if (!allowWalletGasQuota(body.vaultId)) {
+        return sendJson(res, 429, { ok: false, error: `Daily per-wallet gas quota (${MAX_SPONSOR_PER_WALLET_DAY} TX/day) reached` });
+      }
       const sig = scBytes(body.sigHex, 64);
       if (Buffer.from(body.sigHex, "hex").length !== 64) {
         return sendJson(res, 400, { ok: false, error: "Signature must be 64 bytes (low-S r||s)" });
@@ -520,6 +608,9 @@ const httpServer = http.createServer(async (req, res) => {
       const body = await readBody(req);
       if (!CONTRACT_RE.test(body.vaultId || "")) {
         return sendJson(res, 400, { ok: false, error: "Invalid Bell Vault contract ID" });
+      }
+      if (!allowWalletGasQuota(body.vaultId)) {
+        return sendJson(res, 429, { ok: false, error: `Daily per-wallet gas quota (${MAX_SPONSOR_PER_WALLET_DAY} TX/day) reached` });
       }
       let result;
       if (body.heir) {
@@ -541,6 +632,9 @@ const httpServer = http.createServer(async (req, res) => {
       if (!CONTRACT_RE.test(body.walletId || "")) {
         return sendJson(res, 400, { ok: false, error: "Invalid Bell Wallet contract ID" });
       }
+      if (!allowWalletGasQuota(body.walletId)) {
+        return sendJson(res, 429, { ok: false, error: `Daily per-wallet gas quota (${MAX_SPONSOR_PER_WALLET_DAY} TX/day) reached` });
+      }
       const result = await submitSponsored(body.walletId, "check_in_webauthn", [
         scBytes(body.authDataHex, 256),
         scBytes(body.clientDataJsonHex, 1024),
@@ -556,6 +650,9 @@ const httpServer = http.createServer(async (req, res) => {
       const body = await readBody(req);
       if (!CONTRACT_RE.test(body.walletId || "")) {
         return sendJson(res, 400, { ok: false, error: "Invalid Bell Wallet contract ID" });
+      }
+      if (!allowWalletGasQuota(body.walletId)) {
+        return sendJson(res, 429, { ok: false, error: `Daily per-wallet gas quota (${MAX_SPONSOR_PER_WALLET_DAY} TX/day) reached` });
       }
       const result = await submitSponsored(body.walletId, "check_in_passkey", [scBytes(body.sigHex, 64)]);
       return sendJson(res, 200, { ok: true, mode: "wallet-passkey-checkin", ...result });
