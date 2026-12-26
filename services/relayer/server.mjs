@@ -1,4 +1,5 @@
 import http from "node:http";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
@@ -52,6 +53,16 @@ let watched = [];
 let alerts = [];
 let x402UsedTxs = [];
 let oracleCache = { ts: 0, data: null };
+
+// Ephemeral RAM-only Mobile Passkey Bridge sessions (3-min TTL, public WebAuthn challenges/assertions only — zero private keys)
+const PASSKEY_BRIDGE_TTL_MS = 180_000;
+const passkeyBridgeSessions = new Map();
+function prunePasskeySessions() {
+  const now = Date.now();
+  for (const [k, v] of passkeyBridgeSessions.entries()) {
+    if (now > v.expiresAt) passkeyBridgeSessions.delete(k);
+  }
+}
 
 // Simple per-IP sliding window rate limiter
 const rateBuckets = new Map();
@@ -477,7 +488,7 @@ const httpServer = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         service: "bell-vault-relayer",
-        version: "3.0.0",
+        version: "3.3.0",
         network: "testnet",
         sponsor: sponsorKp?.publicKey() || null,
         balanceXlm: sponsorBalanceXlm,
@@ -774,37 +785,164 @@ const httpServer = http.createServer(async (req, res) => {
       return sendJson(res, 200, data);
     }
 
-    // Live Stellar DEX Strict-Send Swap Quote (XLM <-> USDC / EURC)
+    // Ephemeral Mobile Phone Passkey Bridge (QR / CTAP2 Hybrid -> Extension)
+    if (req.method === "POST" && url.pathname === "/api/passkey-bridge/create") {
+      if (!allowRate(ip, "pkbridge", 40, 5 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: "Rate limit exceeded. Try again shortly." });
+      }
+      prunePasskeySessions();
+      if (passkeyBridgeSessions.size > 200) {
+        const oldest = passkeyBridgeSessions.keys().next().value;
+        if (oldest) passkeyBridgeSessions.delete(oldest);
+      }
+      const body = await readBody(req);
+      const action = String(body.action || "").trim();
+      const allowedActions = new Set(["register", "checkin", "send", "verify"]);
+      if (!allowedActions.has(action)) {
+        return sendJson(res, 400, { ok: false, error: "Invalid passkey bridge action" });
+      }
+      const walletId = String(body.walletId || "").trim();
+      if (!CONTRACT_RE.test(walletId)) {
+        return sendJson(res, 400, { ok: false, error: "Invalid Bell Wallet contract ID" });
+      }
+      const challengeHex = String(body.challengeHex || "").trim().toLowerCase();
+      if (!/^[0-9a-f]{64}$/.test(challengeHex)) {
+        return sendJson(res, 400, { ok: false, error: "challengeHex must be 32 bytes (64 hex chars)" });
+      }
+      const credIdHex = String(body.credIdHex || "").trim().toLowerCase();
+      if (credIdHex && (!HEX_RE.test(credIdHex) || credIdHex.length > 512)) {
+        return sendJson(res, 400, { ok: false, error: "Invalid credIdHex" });
+      }
+      const sid = randomBytes(8).toString("hex");
+      const expiresAt = Date.now() + PASSKEY_BRIDGE_TTL_MS;
+      const entry = {
+        sid,
+        status: "pending",
+        action,
+        walletId,
+        challengeHex,
+        credIdHex,
+        label: String(body.label || "Bell Wallet").slice(0, 64),
+        summary: String(body.summary || "").slice(0, 160),
+        expiresAt,
+        result: null,
+      };
+      passkeyBridgeSessions.set(sid, entry);
+      return sendJson(res, 200, {
+        ok: true,
+        sid,
+        expiresAt,
+        url: `https://bell.astroteam.site/wallet/p.html?s=${sid}`,
+      });
+    }
+
+    const pkMatch = url.pathname.match(/^\/api\/passkey-bridge\/([0-9a-f]{16})(?:\/(complete|cancel))?$/);
+    if (pkMatch) {
+      prunePasskeySessions();
+      const [, sid, sub] = pkMatch;
+      const entry = passkeyBridgeSessions.get(sid);
+      if (!entry) return sendJson(res, 404, { ok: false, status: "expired", error: "Passkey session expired or not found" });
+
+      if (req.method === "GET" && !sub) {
+        return sendJson(res, 200, {
+          ok: true,
+          sid: entry.sid,
+          status: entry.status,
+          action: entry.action,
+          walletId: entry.walletId,
+          challengeHex: entry.challengeHex,
+          credIdHex: entry.credIdHex,
+          label: entry.label,
+          summary: entry.summary,
+          expiresAt: entry.expiresAt,
+          result: entry.result,
+        });
+      }
+      if (req.method === "POST" && sub === "cancel") {
+        if (entry.status === "pending") entry.status = "rejected";
+        return sendJson(res, 200, { ok: true, status: entry.status });
+      }
+      if (req.method === "POST" && sub === "complete") {
+        if (entry.status !== "pending") {
+          return sendJson(res, 409, { ok: false, error: "Passkey session already completed or cancelled" });
+        }
+        const body = await readBody(req);
+        const deviceLabel = String(body.deviceLabel || "Mobile Passkey").slice(0, 48);
+        if (entry.action === "register") {
+          const pk65Hex = String(body.pk65Hex || "").trim().toLowerCase();
+          const credIdHex = String(body.credIdHex || "").trim().toLowerCase();
+          if (!/^04[0-9a-f]{128}$/.test(pk65Hex)) {
+            return sendJson(res, 400, { ok: false, error: "pk65Hex must be 65-byte uncompressed secp256r1 key (04...)" });
+          }
+          if (!credIdHex || !HEX_RE.test(credIdHex) || credIdHex.length > 512) {
+            return sendJson(res, 400, { ok: false, error: "Invalid credential ID hex" });
+          }
+          entry.result = { pk65Hex, credIdHex, deviceLabel };
+        } else {
+          const authDataHex = String(body.authDataHex || "").trim().toLowerCase();
+          const clientDataJsonHex = String(body.clientDataJsonHex || "").trim().toLowerCase();
+          const sigHex = String(body.sigHex || "").trim().toLowerCase();
+          if (!authDataHex || !HEX_RE.test(authDataHex) || authDataHex.length > 512) {
+            return sendJson(res, 400, { ok: false, error: "Invalid authDataHex" });
+          }
+          if (!clientDataJsonHex || !HEX_RE.test(clientDataJsonHex) || clientDataJsonHex.length > 2048) {
+            return sendJson(res, 400, { ok: false, error: "Invalid clientDataJsonHex" });
+          }
+          if (!/^[0-9a-f]{128}$/.test(sigHex)) {
+            return sendJson(res, 400, { ok: false, error: "sigHex must be 64-byte compact low-S secp256r1 signature" });
+          }
+          entry.result = { authDataHex, clientDataJsonHex, sigHex, deviceLabel };
+        }
+        entry.status = "completed";
+        return sendJson(res, 200, { ok: true, status: "completed" });
+      }
+    }
+
+    // Live Stellar DEX Strict-Send Swap Quote (Bidirectional XLM <-> USDC / EURC with raw Horizon path)
     if (req.method === "GET" && url.pathname === "/api/dex/quote") {
       const from = (url.searchParams.get("from") || "XLM").toUpperCase();
       const to = (url.searchParams.get("to") || "USDC").toUpperCase();
       const amount = Number(url.searchParams.get("amount") || "10");
+      const rawSlip = Number(url.searchParams.get("slippageBps") || "100");
+      const slippageBps = Number.isFinite(rawSlip) ? Math.min(500, Math.max(10, Math.round(rawSlip))) : 100;
       const allowed = new Set(["XLM", "USDC", "EURC"]);
       if (!allowed.has(from) || !allowed.has(to) || from === to || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) {
         return sendJson(res, 400, { ok: false, error: "Invalid swap pair or amount (supported: XLM, USDC, EURC)" });
       }
+      const USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
       const oracle = await getOraclePrices();
       const usdMap = { XLM: oracle.xlmUsd, USDC: oracle.usdcUsd, EURC: oracle.eurcUsd };
-      let rate = (usdMap[from] / usdMap[to]) * 0.997; // 30 bps DEX fee
-      let route = [`${from}`, `${to} (Stellar DEX / Oracle Route)`];
+      let rate = (usdMap[from] / usdMap[to]) * 0.997; // 30 bps reference fee
+      let route = [`${from}`, `${to} (Reference Oracle)`];
+      let rawPath = [];
       let testnetPoolAvailable = false;
       try {
+        let qs = "";
         if (from === "XLM" && to === "USDC") {
-          const qs = `source_asset_type=native&source_amount=${encodeURIComponent(amount.toFixed(7))}&destination_assets=USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`;
+          qs = `source_asset_type=native&source_amount=${encodeURIComponent(amount.toFixed(7))}&destination_assets=USDC:${USDC_ISSUER}`;
+        } else if (from === "USDC" && to === "XLM") {
+          qs = `source_asset_type=credit_alphanum4&source_asset_code=USDC&source_asset_issuer=${USDC_ISSUER}&source_amount=${encodeURIComponent(amount.toFixed(7))}&destination_assets=native`;
+        }
+        if (qs) {
           const hr = await fetch(`${HORIZON_URL}/paths/strict-send?${qs}`, { signal: AbortSignal.timeout(4500) });
           if (hr.ok) {
             const hj = await hr.json();
-            const best = hj?._embedded?.records?.[0];
-            if (best && Number(best.destination_amount) > 0) {
+            const best = (hj?._embedded?.records || []).find((r) => Number(r.destination_amount) > 0);
+            if (best) {
               rate = Number(best.destination_amount) / amount;
-              route = ["XLM", ...(best.path || []).map((p) => p.asset_code || "XLM"), "USDC (Horizon Testnet DEX)"];
+              rawPath = (best.path || []).map((p) => ({
+                asset_type: p.asset_type,
+                asset_code: p.asset_code || null,
+                asset_issuer: p.asset_issuer || null,
+              }));
+              route = [from, ...rawPath.map((p) => p.asset_code || "XLM"), `${to} (Horizon DEX)`];
               testnetPoolAvailable = true;
             }
           }
         }
       } catch {}
       const estimatedOut = Number((amount * rate).toFixed(4));
-      const minOut = Number((estimatedOut * 0.99).toFixed(4)); // 1% slippage guard
+      const minOut = Number((estimatedOut * (1 - slippageBps / 10_000)).toFixed(4));
       return sendJson(res, 200, {
         ok: true,
         from,
@@ -813,8 +951,10 @@ const httpServer = http.createServer(async (req, res) => {
         estimatedOut,
         minOut,
         rate: Number(rate.toFixed(6)),
-        slippageBps: 100,
+        slippageBps,
         route,
+        rawPath,
+        networkFeeXlm: "0.0001",
         testnetPoolAvailable,
         pegStatus: oracle.pegStatus,
         updatedAt: oracle.updatedAt,
